@@ -1,0 +1,18 @@
+.venv/
+.ansible/
+__pycache__/
+*.retry
+.DS_Store
+
+# Local credentials
+.env
+.env.*
+*vault_pass*
+*vault-pass*
+*vaultpass*
+*.pem
+*.key
+id_rsa
+id_ed25519
+kubeconfig*
+.kube/
