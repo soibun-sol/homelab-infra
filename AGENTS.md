@@ -33,8 +33,9 @@ Use these exactly. If a task needs a fact not listed here, ask rather than guess
 - docker-01 (VM 200, 192.168.30.50): Prometheus, Grafana, Alertmanager, Portainer. Full-disk encrypted; the passphrase is entered at the Proxmox console on boot. Automation must never assume it can reboot this VM unattended.
 - ipa01 (VM 301, Rocky Linux 9, 192.168.30.30): FreeIPA, realm LAB.HOME.ARPA, domain lab.home.arpa
 - dc01 (VM 320, Windows Server 2025, 192.168.30.32): Active Directory DC for corp.home.arpa. client01 (Windows 11 VM) is joined to it.
-- Planned: Gitea, Ansible control node, Restic backups, Loki/Promtail
-- Workstations: ThinkPad T440p (Fedora Sway) and a MacBook. Keegan runs commands from the T440p.
+- ansible01 (LXC 302 on pve2, Rocky Linux 9, 192.168.30.31) is the Ansible control node. Keegan runs playbooks there as keegan.
+- Planned: Gitea, Restic backups, Loki/Promtail
+- Workstations: ThinkPad T440p (Fedora Sway) and a MacBook.
 
 ## Repo layout
 
@@ -63,7 +64,7 @@ Each role gets its own README covering purpose, variables, and an example play.
 ## Working rules
 
 - Never assume live configuration. Read the existing files in the repo first, and state any assumption you are making in your PR description.
-- Codex does NOT connect to lab hosts. You write code and the exact commands for Keegan to run from the T440p.
+- Codex does NOT connect to lab hosts. You write code and the exact commands for Keegan to run from ansible01 for playbooks and the T440p for local checks.
 - Every set of run instructions must include:
   1. A dry run: `ansible-playbook --check --diff ...`
   2. The real run
