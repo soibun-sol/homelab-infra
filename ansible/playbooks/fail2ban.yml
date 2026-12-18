@@ -1,0 +1,5 @@
+---
+- name: Configure fail2ban on Proxmox nodes
+  hosts: proxmox
+  roles:
+    - fail2ban

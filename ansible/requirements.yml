@@ -1,2 +1,3 @@
 ---
+# Only ansible.builtin is used. It ships with ansible-core.
 collections: []

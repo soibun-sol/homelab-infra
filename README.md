@@ -1,12 +1,11 @@
 # Homelab infrastructure
 
 This repository tracks automation and monitoring configuration for a two-node
-Proxmox homelab. The initial scaffold runs static checks only. The inventory
-contains no hosts, and there are no deployment playbooks yet.
+Proxmox homelab. The inventory includes both Proxmox nodes, docker-01 and ipa01.
 
 ## Repository map
 
-- `ansible/inventory/hosts.yml` will list confirmed hosts. Shared and per-host
+- `ansible/inventory/hosts.yml` lists confirmed hosts. Shared and per-host
   settings belong in `ansible/group_vars/` and `ansible/host_vars/`.
 - `ansible/playbooks/` orchestrates reusable roles in `ansible/roles/`.
   Pin each collection in `ansible/requirements.yml`.
@@ -14,6 +13,40 @@ contains no hosts, and there are no deployment playbooks yet.
   and Grafana dashboard JSON.
 - `docs/decisions/` holds architectural decisions. `HANDOFF.md` records changes,
   validation and operational steps.
+
+## Proxmox fail2ban
+
+The [fail2ban role](ansible/roles/fail2ban/) manages SSH and web UI jails.
+On ansible01 as `keegan`, start in the existing working repository with
+Ansible and SSH access configured. Keep that checkout for rollback. Use the
+new repository root so Ansible reads its inventory and role paths from
+`ansible.cfg`. All modules ship with ansible-core.
+
+```sh
+previous_repo="$PWD"
+git clone --branch codex/import-ansible01 https://github.com/soibun-sol/homelab-infra.git "$HOME/homelab-infra"
+cd "$HOME/homelab-infra"
+ansible-playbook --check --diff ansible/playbooks/fail2ban.yml
+```
+
+Expect only pve1 and pve2, each with `changed=0 failed=0 unreachable=0`.
+Stop and investigate any difference. After a clean check, run
+
+```sh
+ansible-playbook ansible/playbooks/fail2ban.yml
+```
+
+**Rollback** — A clean run needs no rollback. To reapply the previous
+managed configuration in the same shell, review the dry run first.
+
+```sh
+cd "$previous_repo"
+ansible-playbook --check --diff fail2ban.yml
+ansible-playbook fail2ban.yml
+```
+
+The old playbook restores its intended state. It cannot recover undocumented
+manual edits. After merge, omit `--branch codex/import-ansible01` for a fresh clone.
 
 ## Local checks
 

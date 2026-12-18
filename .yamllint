@@ -1,6 +1,7 @@
 ---
 extends: default
 ignore: |
+  import-ansible01/
   .venv/
   .ansible/
 rules:

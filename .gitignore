@@ -16,3 +16,5 @@ id_rsa
 id_ed25519
 kubeconfig*
 .kube/
+
+/import-ansible01/
