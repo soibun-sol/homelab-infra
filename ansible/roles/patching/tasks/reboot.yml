@@ -1,0 +1,58 @@
+---
+- name: Check Rocky reboot hint including userspace updates in the container
+  ansible.builtin.command: needs-restarting -r
+  register: patching_hint
+  changed_when: false
+  check_mode: false
+  failed_when: >-
+    patching_hint.rc not in [0, 1] and not
+    (ansible_check_mode and patching_utils is changed and patching_hint.rc == 2
+     and "No such file or directory" in patching_hint.msg | default(""))
+  when: ansible_facts.distribution == 'Rocky'
+
+- name: Check Ubuntu reboot marker
+  ansible.builtin.stat:
+    path: /var/run/reboot-required
+  register: patching_marker
+  when: inventory_hostname == 'docker-01'
+
+- name: Find newest installed Proxmox kernel release
+  ansible.builtin.shell: |
+    set -o pipefail
+    find /boot -maxdepth 1 -name 'vmlinuz-*-pve' -printf '%f\n' |
+      sed 's/^vmlinuz-//' | sort -V | tail -1
+  args:
+    executable: /bin/bash
+  register: patching_kernel
+  check_mode: false
+  changed_when: false
+  failed_when: patching_kernel.rc != 0 or not patching_kernel.stdout
+  when: inventory_hostname in ['pve1', 'pve2']
+
+- name: Determine whether the host needs a restart
+  ansible.builtin.set_fact:
+    patching_needed: >-
+      {{ (ansible_facts.distribution == 'Rocky' and patching_hint.rc == 1)
+         or (inventory_hostname == 'docker-01' and patching_marker.stat.exists)
+         or (inventory_hostname in ['pve1', 'pve2']
+             and ansible_facts.kernel != patching_kernel.stdout) }}
+
+- name: Restart an eligible guest
+  ansible.builtin.reboot:
+    reboot_timeout: 600
+  when:
+    - not ansible_check_mode
+    - inventory_hostname in ['lnx01', 'ipa01']
+    - patching_reboot_allowed | bool
+    - patching_needed | bool
+  register: patching_reboot
+
+- name: Verify the reboot cleared the Rocky hint
+  ansible.builtin.command: needs-restarting -r
+  changed_when: false
+  when: patching_reboot.rebooted | default(false)
+
+- name: Clear confirmed reboot requirement
+  ansible.builtin.set_fact:
+    patching_needed: false
+  when: patching_reboot.rebooted | default(false)

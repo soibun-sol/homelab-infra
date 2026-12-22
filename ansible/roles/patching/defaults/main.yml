@@ -1,0 +1,7 @@
+---
+patching_reboot_allowed: false
+patching_vmids:
+  lnx01: 322
+  ansible01: 302
+  ipa01: 301
+  docker-01: 200

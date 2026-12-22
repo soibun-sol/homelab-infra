@@ -1,0 +1,46 @@
+---
+- name: Patch lnx01
+  hosts: lnx01
+  become: true
+  any_errors_fatal: true
+  vars:
+    patching_reboot_allowed: true
+  roles:
+    - patching
+
+- name: Patch ansible01
+  hosts: ansible01
+  become: true
+  any_errors_fatal: true
+  roles:
+    - patching
+
+- name: Patch ipa01
+  hosts: ipa01
+  become: true
+  any_errors_fatal: true
+  vars:
+    patching_reboot_allowed: true
+  roles:
+    - patching
+
+- name: Patch docker-01
+  hosts: docker-01
+  become: true
+  any_errors_fatal: true
+  roles:
+    - patching
+
+- name: Patch pve2
+  hosts: pve2
+  become: true
+  any_errors_fatal: true
+  roles:
+    - patching
+
+- name: Patch pve1
+  hosts: pve1
+  become: true
+  any_errors_fatal: true
+  roles:
+    - patching

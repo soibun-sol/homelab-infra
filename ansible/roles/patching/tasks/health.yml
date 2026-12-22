@@ -1,0 +1,52 @@
+---
+- name: Wait for all FreeIPA services to report RUNNING
+  ansible.builtin.command: ipactl status
+  register: patching_ipa
+  check_mode: false
+  changed_when: false
+  retries: 30
+  delay: 10
+  until:
+    - patching_ipa.rc == 0
+    - patching_services | length > 0
+    - >-
+      patching_services | reject('search', ': RUNNING$') | list | length == 0
+  vars:
+    patching_services: "{{ patching_ipa.stdout_lines | select('search', 'Service:') | list }}"
+  when: inventory_hostname == 'ipa01'
+
+- name: Verify required containers are running
+  ansible.builtin.command: docker ps --filter status=running --format "{{ '{{.Names}}' }}"
+  register: patching_container
+  retries: 12
+  delay: 10
+  until: patching_container is not failed
+  check_mode: false
+  changed_when: false
+  failed_when: >-
+    patching_container.rc != 0 or
+    ["prometheus", "alertmanager", "grafana", "pve-exporter", "portainer"]
+    | difference(patching_container.stdout_lines) | length > 0
+  when: inventory_hostname == 'docker-01'
+
+- name: Wait for Node Exporter on the target itself
+  ansible.builtin.wait_for:
+    host: 127.0.0.1
+    port: 9100
+    timeout: 60
+  check_mode: false
+
+- name: Read failed units after maintenance # noqa: command-instead-of-module
+  ansible.builtin.command: systemctl --failed --no-legend --plain --no-pager
+  register: patching_after
+  check_mode: false
+  changed_when: false
+
+- name: Reject newly failed units
+  ansible.builtin.assert:
+    that: patching_new_failures | length == 0
+    fail_msg: "New failed units {{ patching_new_failures }}"
+  vars:
+    patching_new_failures: >-
+      {{ patching_after.stdout_lines | map('split') | map('first')
+         | difference(patching_before.stdout_lines | map('split') | map('first') | list) }}

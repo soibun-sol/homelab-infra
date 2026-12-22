@@ -1,0 +1,72 @@
+---
+- name: Verify target and operating system
+  ansible.builtin.assert:
+    that:
+      - inventory_hostname in patching_platforms
+      - ansible_facts.distribution == patching_platforms[inventory_hostname]
+  vars:
+    patching_platforms:
+      lnx01: Rocky
+      ansible01: Rocky
+      ipa01: Rocky
+      docker-01: Ubuntu
+      pve2: Debian
+      pve1: Debian
+
+- name: Measure available bytes on root and boot filesystems
+  ansible.builtin.command: "df -B1 --output=avail {{ item }}"
+  loop:
+    - /
+    - /boot
+  register: patching_space
+  check_mode: false
+  changed_when: false
+
+# On a shared filesystem the stronger root threshold already covers /boot.
+- name: Require 2 GiB on root and 200 MiB on boot
+  ansible.builtin.assert:
+    that:
+      - patching_space.results[0].stdout_lines[-1] | int >= 2147483648
+      - patching_space.results[1].stdout_lines[-1] | int >= 209715200
+
+- name: Query monitoring from the control node
+  delegate_to: localhost
+  become: false
+  check_mode: false
+  block:
+    - name: Read active alerts excluding silenced and inhibited alerts
+      ansible.builtin.uri:
+        url: >-
+          http://192.168.30.50:9093/api/v2/alerts?active=true&silenced=false&inhibited=false
+        use_proxy: false
+      register: patching_alerts
+
+    - name: Stop on critical alerts or invalid response
+      ansible.builtin.assert:
+        that:
+          - patching_alerts.json | type_debug == 'list'
+          - >-
+            patching_alerts.json | selectattr('labels.severity', 'defined')
+            | selectattr('labels.severity', 'equalto', 'critical') | list | length == 0
+
+    - name: Check newest guest backup
+      when: inventory_hostname not in ['pve1', 'pve2']
+      block:
+        - name: Ask Prometheus for backup age in seconds
+          ansible.builtin.uri:
+            url: "http://192.168.30.50:9090/api/v1/query?query={{ patching_query | urlencode }}"
+            use_proxy: false
+          vars:
+            patching_query: >-
+              time() - max(pbs_last_backup_timestamp_seconds{vmid="{{
+              patching_vmids[inventory_hostname] }}"})
+          register: patching_backup
+
+        - name: Require a valid backup age under 26 hours
+          ansible.builtin.assert:
+            that:
+              - patching_backup.json.status == 'success'
+              - patching_backup.json.data.resultType == 'vector'
+              - patching_backup.json.data.result | length == 1
+              - 0 <= patching_backup.json.data.result[0].value[1] | float(-1) < 93600
+            fail_msg: Missing, invalid or stale guest backup
