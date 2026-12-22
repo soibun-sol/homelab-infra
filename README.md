@@ -1,7 +1,7 @@
 # Homelab infrastructure
 
 This repository tracks automation and monitoring configuration for a two-node
-Proxmox homelab. The inventory includes both Proxmox nodes, docker-01 and ipa01.
+Proxmox homelab. The inventory includes both Proxmox nodes, docker-01, ipa01, lnx01 and ansible01.
 
 ## Repository map
 
@@ -20,7 +20,7 @@ The [fail2ban role](ansible/roles/fail2ban/) manages SSH and web UI jails.
 On ansible01 as `keegan`, start in the existing working repository with
 Ansible and SSH access configured. Keep that checkout for rollback. Use the
 new repository root so Ansible reads its inventory and role paths from
-`ansible.cfg`. All modules ship with ansible-core.
+`ansible.cfg`. All fail2ban modules ship with ansible-core.
 
 ```sh
 previous_repo="$PWD"
@@ -48,6 +48,12 @@ ansible-playbook fail2ban.yml
 The old playbook restores its intended state. It cannot recover undocumented
 manual edits. After merge, omit `--branch codex/import-ansible01` for a fresh clone.
 
+## Rocky Linux 9 monitoring
+
+The [Node Exporter role and runbook](ansible/roles/node_exporter/) cover
+lnx01, ansible01 and ipa01. Run from ansible01 because its inventory entry
+uses a local connection. The Debian exporters remain separately managed.
+
 ## Local checks
 
 From the repository root with Python 3.13 and Gitleaks 8.30.1 installed, run
@@ -56,6 +62,7 @@ From the repository root with Python 3.13 and Gitleaks 8.30.1 installed, run
 python3.13 -m venv .venv
 source .venv/bin/activate
 python -m pip install -r requirements-dev.txt
+ansible-galaxy collection install -r ansible/requirements.yml
 yamllint .
 ansible-lint --offline ansible/
 gitleaks git --redact --log-opts="--all"

@@ -1,0 +1,6 @@
+---
+- name: Manage Node Exporter on Rocky Linux 9
+  hosts: lnx01,ansible01,ipa01
+  become: true
+  roles:
+    - node_exporter

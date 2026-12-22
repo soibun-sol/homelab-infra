@@ -85,3 +85,88 @@ The old playbook restores its intended state. It cannot recover undocumented
 manual edits. After merge, omit `--branch codex/import-ansible01` for a fresh clone.
 
 **Open issues and next steps** — Verify both CI jobs before merge. No lab hosts were contacted. Confirm zero changes on both nodes.
+
+## 2026-12-21 — Rocky Linux 9 Node Exporter
+
+**Objective and changes** — Manage EPEL Node Exporter on three Rocky hosts
+without touching Debian exporters. Added local automation inventory,
+service management, a source-specific firewalld rule and a collection
+install before offline lint. Pinned ansible.posix 1.6.1 for core 2.14.18.
+
+**Files** — `ansible/inventory/hosts.yml`, `ansible/requirements.yml`,
+`ansible/playbooks/node_exporter.yml`, `ansible/roles/node_exporter/`
+(`defaults/main.yml`, `tasks/main.yml`, `README.md`), `.github/workflows/ci.yml`,
+`README.md` and `HANDOFF.md`.
+
+**Local validation** — From the repository root on the T440p, these checks
+passed with local core 2.20.12. Galaxy listed 1.6.1 first. Host listing
+returned exactly lnx01, ansible01 and ipa01. Offline lint passed despite
+the local firewalld library falling back to defaults because it could
+not read its configuration.
+
+```sh
+export ANSIBLE_HOME="$PWD/.ansible" XDG_CACHE_HOME="$PWD/.ansible/cache"
+ansible-galaxy collection install -r ansible/requirements.yml --force
+ansible-galaxy collection list ansible.posix
+yamllint .
+ansible-playbook --syntax-check ansible/playbooks/node_exporter.yml
+ansible-playbook --list-hosts ansible/playbooks/node_exporter.yml
+ansible-lint --offline ansible/
+git diff --check
+```
+
+### Run from ansible01
+
+As `keegan` in the repository root, replace the incompatible user collection
+(2.2.2) and verify the version before running any playbook.
+
+```sh
+ansible-galaxy collection install -r ansible/requirements.yml --force
+ansible-galaxy collection list ansible.posix
+```
+
+Confirm 1.6.1 is first in the collection search path for core 2.14.18.
+A system copy may also appear. This changes the user collection for other
+playbooks too. If reverting that change separately, restore the previous
+user version with `ansible-galaxy collection install ansible.posix:2.2.2 --force`
+only after any host rollback.
+
+Work through lnx01, ansible01 and ipa01 individually. Finish verification
+on each before moving on. Record whether EPEL, the package, the service
+and the rule already exist. Check that the default zone covers the lab
+interface and no broader rule permits port 9100. Without running firewalld,
+verify access controls separately before starting the exporter.
+
+```sh
+host=lnx01  # Next use host=ansible01, then host=ipa01
+ansible-playbook --check --diff ansible/playbooks/node_exporter.yml --limit "$host" -K
+```
+
+Review before applying. A simulated EPEL install skips package resolution,
+and a missing unit skips service management in check mode. Run once to
+apply, then repeat to verify `changed=0 failed=0 unreachable=0`.
+
+```sh
+ansible-playbook ansible/playbooks/node_exporter.yml --limit "$host" -K
+ansible-playbook ansible/playbooks/node_exporter.yml --limit "$host" -K
+```
+
+### Rollback
+
+For a fresh installation only, keep the same single host selected. Review
+the first command before running the second. This removes the matching
+rule when firewalld is running, stops and disables the unit, and removes
+the RPM. If the package or rule predates this rollout, preserve it and
+restore only the changes identified in the dry run. EPEL remains available
+for other packages. If firewalld has stopped since deployment, the permanent
+rule will need review when it returns.
+
+```sh
+ansible-playbook --check --diff ansible/playbooks/node_exporter.yml --limit "$host" -K -e node_exporter_state=absent
+ansible-playbook ansible/playbooks/node_exporter.yml --limit "$host" -K -e node_exporter_state=absent
+```
+
+**Open issues and next steps** — No hosts contacted. Confirm the lnx01
+package layout on the other two hosts, check live access from Prometheus,
+verify first-run check mode and repeat-run results on core 2.14.18,
+and review PR lint and Gitleaks results before merge.
