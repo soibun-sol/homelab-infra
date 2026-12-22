@@ -54,6 +54,13 @@ The [Node Exporter role and runbook](ansible/roles/node_exporter/) cover
 lnx01, ansible01 and ipa01. Run from ansible01 because its inventory entry
 uses a local connection. The Debian exporters remain separately managed.
 
+## Ordered patching
+
+[Patch Linux hosts](ansible/roles/patching/README.md) from ansible01 only.
+Six separate plays stop on failure and keep the Proxmox nodes last. Use
+the [per-host commands and recovery steps](HANDOFF.md#ordered-patching)
+for separate sudo prompts. Only lnx01 and ipa01 can reboot automatically.
+
 ## Local checks
 
 From the repository root with Python 3.13 and Gitleaks 8.30.1 installed, run

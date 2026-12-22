@@ -1,0 +1,50 @@
+---
+- name: Check maintenance prerequisites
+  ansible.builtin.import_tasks: preflight.yml
+
+- name: Record failed units before updates # noqa: command-instead-of-module
+  ansible.builtin.command: systemctl --failed --no-legend --plain --no-pager
+  register: patching_before
+  check_mode: false
+  changed_when: false
+
+- name: Install Rocky reboot detection tools
+  ansible.builtin.dnf:
+    name: dnf-utils
+    cacheonly: "{{ ansible_check_mode }}"
+    state: present
+  when: ansible_facts.distribution == 'Rocky'
+  register: patching_utils
+
+- name: Update all Rocky packages # noqa: package-latest
+  ansible.builtin.dnf:
+    name: '*'
+    state: latest
+    cacheonly: "{{ ansible_check_mode }}"
+    update_cache: "{{ not ansible_check_mode }}"
+  when: ansible_facts.distribution == 'Rocky'
+  register: patching_dnf
+
+- name: Apply distribution upgrade on Ubuntu and Proxmox
+  ansible.builtin.apt:
+    update_cache: true
+    upgrade: dist
+  when: ansible_facts.distribution in ['Ubuntu', 'Debian']
+  register: patching_apt
+
+- name: Evaluate reboot policy
+  ansible.builtin.import_tasks: reboot.yml
+
+- name: Check host health
+  ansible.builtin.import_tasks: health.yml
+
+- name: Report package and reboot status
+  ansible.builtin.debug:
+    msg:
+      check_mode: "{{ ansible_check_mode }}"
+      packages_changed: >-
+        {{ patching_utils is changed or patching_dnf is changed or patching_apt is changed }}
+      rebooted: "{{ patching_reboot is changed }}"
+      reboot_needed: >-
+        {{ "unknown (needs-restarting missing)" if patching_hint.rc | default(0) == 2
+           else patching_needed }}

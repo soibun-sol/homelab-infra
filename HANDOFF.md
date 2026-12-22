@@ -170,3 +170,115 @@ ansible-playbook ansible/playbooks/node_exporter.yml --limit "$host" -K -e node_
 package layout on the other two hosts, check live access from Prometheus,
 verify first-run check mode and repeat-run results on core 2.14.18,
 and review PR lint and Gitleaks results before merge.
+
+## Ordered patching
+
+**2026-12-22** — Apply Linux package updates in a fixed sequence and stop
+at the first failure. Separate plays preserve order even with a different
+inventory order. Per-host limits allow separate sudo credentials. No play
+targets the backup server.
+
+**Files** — Added `ansible/playbooks/patch.yml`, `tests/patch-order.sh` and
+`ansible/roles/patching/` (README.md, defaults/main.yml and tasks/main.yml,
+preflight.yml, reboot.yml and health.yml). Updated README.md and HANDOFF.md.
+
+**Local validation** — From the repository root on the T440p use the
+repository lint environment for the first two checks and core 2.14.18
+for the playbook checks.
+
+```sh
+yamllint .
+ansible-lint --offline ansible/
+ansible-playbook --version
+ansible-playbook --syntax-check ansible/playbooks/patch.yml
+bash tests/patch-order.sh
+git diff --check
+```
+
+Both linters and syntax checks passed. The local test copies the playbook
+into a temporary directory, uses a reversed inline inventory and substitutes
+a debug/fail role with fact gathering disabled. The injected ansible01
+failure returned 2. Only lnx01 and ansible01 appeared in the trace.
+The pve1 limit and successful six-host dry-run order also passed.
+Temporary module simulations (`bash /tmp/patch-mock.sh --check --diff`
+and `bash /tmp/patch-mock.sh`) exercised role conditions with healthy,
+up-to-date fixtures. All six reported zero changes. These temporary
+fixtures do not test real package transactions or prove live idempotence.
+
+### Maintenance on ansible01
+
+As keegan in the repository root, verify the intended pre-update PBS
+restore point for each guest and confirm a recovery plan for each physical
+node before updating it. Record current kernel versions and ensure console
+access. Run one command at a time. Inspect the preview before applying.
+Stop on any failure or unexpected result. Repeat each real command before
+moving on and require changed=0, failed=0 and unreachable=0. Check mode
+uses existing package metadata, so a real refresh may find additional updates.
+
+Guest rollback requires a PBS restore through Proxmox. Stop maintenance,
+verify the selected backup and obtain approval before replacing any guest.
+A restore can lose writes since the backup. Verify services after recovery.
+
+#### lnx01
+
+```sh
+ansible-playbook --check --diff ansible/playbooks/patch.yml --limit lnx01 -K
+ansible-playbook ansible/playbooks/patch.yml --limit lnx01 -K
+```
+
+**Rollback** — Restore VM 322 from its pre-update PBS backup and verify domain access.
+
+#### ansible01
+
+```sh
+ansible-playbook --check --diff ansible/playbooks/patch.yml --limit ansible01 -K
+ansible-playbook ansible/playbooks/patch.yml --limit ansible01 -K
+```
+
+**Rollback** — Restore container 302 from PBS using the Proxmox console. Verify the control checkout and Ansible before resuming.
+
+#### ipa01
+
+```sh
+ansible-playbook --check --diff ansible/playbooks/patch.yml --limit ipa01 -K
+ansible-playbook ansible/playbooks/patch.yml --limit ipa01 -K
+```
+
+**Rollback** — Restore VM 301 from PBS. Verify identity services with `ipactl status`.
+
+#### docker-01
+
+```sh
+ansible-playbook --check --diff ansible/playbooks/patch.yml --limit docker-01 -K
+ansible-playbook ansible/playbooks/patch.yml --limit docker-01 -K
+```
+
+**Rollback** — Restore VM 200 from PBS. Unlock the encrypted disk at the Proxmox console and verify all five containers. Never automate this reboot.
+
+#### pve2
+
+```sh
+ansible-playbook --check --diff ansible/playbooks/patch.yml --limit pve2 -K
+ansible-playbook ansible/playbooks/patch.yml --limit pve2 -K
+```
+
+**Rollback** — Keep pve1 unchanged. For a kernel regression, arrange a supervised boot of pve2 into its previous installed kernel after accounting for hosted guests, including ansible01.
+
+#### pve1
+
+```sh
+ansible-playbook --check --diff ansible/playbooks/patch.yml --limit pve1 -K
+ansible-playbook ansible/playbooks/patch.yml --limit pve1 -K
+```
+
+**Rollback** — Confirm pve2 is healthy. For a kernel regression, arrange a supervised boot of pve1 into its previous installed kernel after accounting for hosted guests.
+
+A previous kernel only addresses kernel regressions. For other node
+failures, stop and recover affected packages and configuration from a
+verified pre-update host recovery source. No full node restore procedure
+is documented here. Defer node updates until recovery is confirmed.
+
+**Open issues and next steps** — No lab connections or PR. Confirm local
+exporter listeners, available metadata, container names, backup metrics
+and repeat-run results during rollout. Review CI including Gitleaks on
+the future PR. Only lnx01 and ipa01 may reboot automatically.
