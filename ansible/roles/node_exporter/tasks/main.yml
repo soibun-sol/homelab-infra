@@ -1,0 +1,53 @@
+---
+- name: Verify Rocky Linux 9 and local controller identity
+  ansible.builtin.assert:
+    that:
+      - ansible_facts['distribution'] == 'Rocky'
+      - ansible_facts['distribution_major_version'] == '9'
+      - ansible_connection != 'local' or ansible_host in ansible_facts['all_ipv4_addresses']
+      - node_exporter_state in ['present', 'absent']
+
+- name: Gather service status
+  ansible.builtin.service_facts:
+
+- name: Install EPEL repository
+  ansible.builtin.dnf:
+    name: epel-release
+    state: present
+  register: node_exporter_epel
+  when: node_exporter_state == 'present'
+
+# Check mode cannot resolve packages from a repository it only predicted adding.
+- name: Install Node Exporter from EPEL
+  ansible.builtin.dnf:
+    name: "{{ node_exporter_package }}"
+    state: present
+  when:
+    - node_exporter_state == 'present'
+    - not ansible_check_mode or not node_exporter_epel.changed
+
+- name: Manage Prometheus access in the default firewalld zone
+  ansible.posix.firewalld:
+    rich_rule: >-
+      rule family="ipv4" source address="{{ node_exporter_allowed_source }}/32"
+      port port="{{ node_exporter_port }}" protocol="tcp" accept
+    state: "{{ 'enabled' if node_exporter_state == 'present' else 'disabled' }}"
+    permanent: true
+    immediate: true
+  when: ansible_facts['services'].get('firewalld.service', {}).get('state') == 'running'
+
+- name: Manage Node Exporter service
+  ansible.builtin.systemd:
+    name: "{{ node_exporter_unit }}"
+    enabled: "{{ node_exporter_state == 'present' }}"
+    state: "{{ 'started' if node_exporter_state == 'present' else 'stopped' }}"
+  when: >-
+    (node_exporter_state == 'present' and not ansible_check_mode) or
+    node_exporter_unit ~ '.service' in ansible_facts['services']
+
+- name: Remove Node Exporter on rollback
+  ansible.builtin.dnf:
+    name: "{{ node_exporter_package }}"
+    state: absent
+    autoremove: false
+  when: node_exporter_state == 'absent'

@@ -1,3 +1,5 @@
 ---
-# Only ansible.builtin is used. It ships with ansible-core.
-collections: []
+collections:
+  - name: ansible.posix
+    # Last release supporting ansible-core 2.14.18 on ansible01.
+    version: "1.6.1"
