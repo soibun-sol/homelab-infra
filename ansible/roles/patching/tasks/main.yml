@@ -38,6 +38,38 @@
 - name: Check host health
   ansible.builtin.import_tasks: health.yml
 
+- name: Record successful patch run for Node Exporter
+  when: not ansible_check_mode
+  vars:
+    patching_textfile_dir: /var/lib/prometheus/node-exporter
+  block:
+    - name: Inspect Node Exporter textfile directory
+      ansible.builtin.stat:
+        path: "{{ patching_textfile_dir }}"
+      register: patching_directory
+
+    - name: Require an existing textfile directory
+      ansible.builtin.assert:
+        that: patching_directory.stat.isdir | default(false)
+        fail_msg: "{{ patching_textfile_dir }} is missing or is not a directory"
+
+    - name: Read Unix time on the target
+      ansible.builtin.command: date +%s
+      register: patching_timestamp
+      changed_when: false
+
+    - name: Publish last successful patch timestamp
+      ansible.builtin.copy:
+        dest: "{{ patching_textfile_dir }}/patching.prom"
+        owner: root
+        group: root
+        mode: '0644'
+        content: |
+          # HELP homelab_last_patch_timestamp_seconds Time of the last successful patch run
+          # TYPE homelab_last_patch_timestamp_seconds gauge
+          homelab_last_patch_timestamp_seconds {{ patching_timestamp.stdout }}
+      changed_when: false
+
 - name: Report package and reboot status
   ansible.builtin.debug:
     msg:

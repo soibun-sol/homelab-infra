@@ -56,3 +56,14 @@ the reboot hint is unknown. Check mode cannot predict post-update health.
 A real run reports any remaining reboot requirement after automatic restarts.
 With unchanged repositories and no pending eligible restart, repeat runs
 should report zero changes.
+
+## Last successful patch run
+
+After health checks pass and before the summary, the role reads Unix
+seconds from the target and writes `homelab_last_patch_timestamp_seconds`
+to `/var/lib/prometheus/node-exporter/patching.prom` (root:root, mode
+`0644`). The directory must already exist or the real run fails.
+
+The gauge records when the host last passed patching, even if no packages
+needed updates. Refreshing it adds nothing to the changed count. Check
+mode and earlier failures leave the previous timestamp untouched.

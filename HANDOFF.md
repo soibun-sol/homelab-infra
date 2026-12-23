@@ -282,3 +282,49 @@ is documented here. Defer node updates until recovery is confirmed.
 exporter listeners, available metadata, container names, backup metrics
 and repeat-run results during rollout. Review CI including Gitleaks on
 the future PR. Only lnx01 and ipa01 may reboot automatically.
+
+## 2026-12-22 — Last successful patch timestamp
+
+**Objective and changes** — Record successful checks even when packages
+are current. After health checks and before the summary, the role verifies
+the existing textfile directory and publishes target Unix time without
+incrementing the change count. The six-host scope is unchanged.
+
+**Files** — `ansible/roles/patching/tasks/main.yml`,
+`ansible/roles/patching/README.md`, `README.md`, `HANDOFF.md`.
+
+**Local validation** — `yamllint .`, `ansible-lint --offline ansible/`,
+`ansible-playbook --syntax-check ansible/playbooks/patch.yml` and
+`git diff --check` passed. Used `export ANSIBLE_LOCAL_TEMP=/tmp/patch-local-$$`
+for sandbox writes. In a temporary localhost play containing only the new
+block with a temporary path and local owner/group,
+`ansible-playbook -i localhost, -c local --check --diff test.yml` skipped
+all four tasks. After setting `export ANSIBLE_HOME=$PWD/home ANSIBLE_REMOTE_TEMP=$PWD/remote`
+for writable temporary storage, `ansible-playbook -i localhost, -c local test.yml`
+failed clearly with the directory missing. With it present, two runs
+produced advancing timestamps, mode 0644 and changed=0.
+
+**Lab verification** — As keegan on ansible01 from the repository root,
+follow the [ordered patching runbook](#ordered-patching) during maintenance.
+Start with lnx01. The real run can install updates and reboot it.
+
+```sh
+ansible-playbook --check --diff ansible/playbooks/patch.yml --limit lnx01 -K
+ansible-playbook ansible/playbooks/patch.yml --limit lnx01 -K
+ansible lnx01 -m ansible.builtin.stat -a 'path=/var/lib/prometheus/node-exporter/patching.prom'
+ansible lnx01 -m ansible.builtin.command -a 'cat /var/lib/prometheus/node-exporter/patching.prom'
+```
+
+**Rollback** — Return to the previous role revision to stop refreshes.
+To withdraw the metric, first confirm the file belongs to this role and
+the destination is unused, then rename it outside the collector glob.
+
+```sh
+ansible lnx01 -b -K -m ansible.builtin.command -a 'mv -n /var/lib/prometheus/node-exporter/patching.prom /var/lib/prometheus/node-exporter/patching.prom.disabled'
+```
+
+Use the per-host recovery steps above for package regressions.
+
+**Open issues and next steps** — No lab connections or PR. Verify root
+ownership, mode 0644 and the gauge in Prometheus before continuing in
+runbook order. Review CI after opening a PR.
