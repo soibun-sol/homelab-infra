@@ -328,3 +328,87 @@ Use the per-host recovery steps above for package regressions.
 **Open issues and next steps** — No lab connections or PR. Verify root
 ownership, mode 0644 and the gauge in Prometheus before continuing in
 runbook order. Review CI after opening a PR.
+
+## Alloy rollout
+
+2026-12-22 — Forward Linux systemd journals to Loki on docker-01, one host
+at a time. Each host checks Loki first. A failure stops the rollout and
+leaves earlier successful hosts running. No changes to Loki, firewalls,
+network equipment or patching reboot rules.
+
+**Files changed** — Added `ansible/playbooks/alloy.yml`,
+`ansible/inventory/host_vars/docker-01.yml` and `ansible/roles/alloy/`
+(README.md, defaults/main.yml, handlers/main.yml, tasks/main.yml,
+tasks/debian.yml, tasks/install.yml and templates/config.alloy.j2).
+Updated README.md, HANDOFF.md and AGENTS.md, including the dependency
+on Tang at ipa01 for automatic disk unlock.
+
+**Local validation** — From the repository root on the T440p, these passed
+with ansible-core 2.20.12. Lint reported zero violations. The local
+firewalld library used fallback settings because its config was unreadable.
+
+```sh
+export ANSIBLE_HOME=$PWD/.ansible
+yamllint .
+ansible-lint --offline ansible/
+ansible-playbook --syntax-check ansible/playbooks/alloy.yml
+ansible-playbook ansible/playbooks/alloy.yml --list-hosts
+ansible-inventory --host docker-01 | grep alloy
+```
+
+Confirmed six targets and the loopback override. The CLI host listing
+prints an unordered set. InventoryManager.get_hosts with inventory order
+returned lnx01, ansible01, ipa01, docker-01, pve2, pve1.
+
+**Lab run** — As keegan on ansible01 from the repository root, start with
+the existing installation while Loki is loopback-only. Review each diff
+before applying. Save the rollback paths printed for each host, in order
+(config, environment). A blank entry means no backup for that file.
+
+```sh
+ansible-playbook --check --diff ansible/playbooks/alloy.yml --limit docker-01 -K
+ansible-playbook ansible/playbooks/alloy.yml --limit docker-01 -K
+```
+
+Until Loki is reachable from the other hosts, both full runs will stop
+at lnx01. Once it is reachable, run the following and expect changed=0
+on the last pass.
+
+```sh
+ansible-playbook --check --diff ansible/playbooks/alloy.yml -K
+ansible-playbook ansible/playbooks/alloy.yml -K
+ansible-playbook ansible/playbooks/alloy.yml -K
+```
+
+**Rollback** — A failed Loki preflight needs no rollback on that host.
+For each new installation affected, set the host name individually and
+stop forwarding. This leaves packages, repository files and state intact.
+
+```sh
+host=lnx01
+ansible "$host" -b -K -m ansible.builtin.systemd -a 'name=alloy state=stopped enabled=false'
+```
+
+For an existing running installation, restore only files changed in this
+run. Enter the exact remote backup paths when prompted, leaving unchanged
+files blank. On Rocky use envfile=/etc/sysconfig/alloy. Stop on any error.
+
+```sh
+host=docker-01
+envfile=/etc/default/alloy
+read -r -p 'Config backup path or blank > ' config
+read -r -p 'Environment backup path or blank > ' args
+if [ -n "$config" ]; then
+  ansible "$host" -b -K -m ansible.builtin.command -a "cp -a -- $config /etc/alloy/config.alloy"
+fi
+if [ -n "$args" ]; then
+  ansible "$host" -b -K -m ansible.builtin.command -a "cp -a -- $args $envfile"
+fi
+ansible "$host" -b -K -m ansible.builtin.command -a 'alloy validate /etc/alloy/config.alloy' &&
+  ansible "$host" -b -K -m ansible.builtin.systemd -a 'name=alloy state=restarted'
+```
+
+**Open issues and next steps** — No lab connections or PR CI run.
+Verify on core 2.14.18, check second-run results and query
+`{job="journal", host="docker-01"}` in Grafana Explore, then check each
+additional host after rollout. Review PR CI before merging.

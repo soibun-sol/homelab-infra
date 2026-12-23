@@ -1,0 +1,71 @@
+---
+- name: Install Alloy on Debian systems without starting the stock configuration
+  ansible.builtin.apt:
+    name: alloy
+    state: present
+    update_cache: "{{ alloy_key.changed or alloy_source.changed or not alloy_binary.stat.exists }}"
+    policy_rc_d: 101
+  when: ansible_facts['os_family'] == 'Debian' and not ansible_check_mode
+
+- name: Install Alloy on Rocky
+  ansible.builtin.dnf:
+    name: alloy
+    state: present
+  when: ansible_facts['distribution'] == 'Rocky' and not ansible_check_mode
+
+- name: Validate and install the journal pipeline
+  ansible.builtin.template:
+    src: config.alloy.j2
+    dest: /etc/alloy/config.alloy
+    owner: root
+    group: alloy
+    mode: "0640"
+    validate: /usr/bin/alloy validate %s
+    backup: true
+  register: alloy_config
+  notify: Restart Alloy
+
+- name: Disable reporting in the package environment
+  ansible.builtin.lineinfile:
+    path: >-
+      {{ '/etc/default/alloy' if ansible_facts['os_family'] == 'Debian'
+         else '/etc/sysconfig/alloy' }}
+    regexp: '^CUSTOM_ARGS='
+    line: 'CUSTOM_ARGS="--disable-reporting"'
+    backup: true
+  register: alloy_args
+  notify: Restart Alloy
+
+- name: Report rollback files
+  ansible.builtin.debug:
+    msg: "{{ [alloy_config.backup_file | default(''), alloy_args.backup | default('')] }}"
+  when: not ansible_check_mode and (alloy_config.changed or alloy_args.changed)
+
+- name: Apply pending changes before checking readiness
+  ansible.builtin.meta: flush_handlers
+
+- name: Enable and start Alloy
+  ansible.builtin.systemd:
+    name: alloy
+    enabled: true
+    state: started
+
+- name: Verify running service
+  when: not ansible_check_mode
+  block:
+    - name: Gather service status
+      ansible.builtin.service_facts:
+
+    - name: Confirm Alloy is running
+      ansible.builtin.assert:
+        that: ansible_facts['services']['alloy.service'].state == 'running'
+
+    - name: Wait for the loopback readiness endpoint
+      ansible.builtin.uri:
+        url: http://127.0.0.1:12345/-/ready
+        status_code: 200
+        use_proxy: false
+      register: alloy_ready
+      until: alloy_ready.status == 200
+      retries: 15
+      delay: 2

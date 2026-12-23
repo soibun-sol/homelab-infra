@@ -1,0 +1,37 @@
+logging {
+  level = "warn"
+}
+
+discovery.relabel "journal" {
+  targets = []
+
+  rule {
+    source_labels = ["__journal__systemd_unit"]
+    target_label  = "unit"
+  }
+
+  rule {
+    source_labels = ["unit"]
+    regex         = `session-.*\.scope`
+    target_label  = "unit"
+    replacement   = "session.scope"
+  }
+
+  rule {
+    source_labels = ["__journal_priority_keyword"]
+    target_label  = "level"
+  }
+}
+
+loki.source.journal "system" {
+  max_age       = "12h"
+  labels        = { job = "journal", host = {{ inventory_hostname | to_json }} }
+  relabel_rules = discovery.relabel.journal.rules
+  forward_to    = [loki.write.local.receiver]
+}
+
+loki.write "local" {
+  endpoint {
+    url = {{ alloy_loki_url | to_json }}
+  }
+}

@@ -30,11 +30,11 @@ Use these exactly. If a task needs a fact not listed here, ask rather than guess
 - Proxmox cluster, two nodes: pve1 192.168.30.10, pve2 192.168.30.11
 - Switch: Cisco Catalyst 2960X (lab-sw1). Router: EdgeRouter X (router-on-a-stick).
 - VLAN 10 Management, VLAN 20 Home-WiFi, VLAN 30 Homelab (192.168.30.0/24)
-- docker-01 (VM 200, 192.168.30.50): Prometheus, Grafana, Alertmanager, Portainer. Full-disk encrypted; the passphrase is entered at the Proxmox console on boot. Automation must never assume it can reboot this VM unattended.
+- docker-01 (VM 200, 192.168.30.50): Prometheus, Grafana, Alertmanager, Portainer, Loki and Alloy. Since 2026-12-22, Clevis automatically unlocks the encrypted disk at boot using Tang on ipa01. ipa01 must be up and reachable. Keep the patching reboot restriction.
 - ipa01 (VM 301, Rocky Linux 9, 192.168.30.30): FreeIPA, realm LAB.HOME.ARPA, domain lab.home.arpa
 - dc01 (VM 320, Windows Server 2025, 192.168.30.32): Active Directory DC for corp.home.arpa. client01 (Windows 11 VM) is joined to it.
 - ansible01 (LXC 302 on pve2, Rocky Linux 9, 192.168.30.31) is the Ansible control node. Keegan runs playbooks there as keegan.
-- Planned: Gitea, Restic backups, Loki/Promtail
+- Planned: Gitea, Restic backups
 - Workstations: ThinkPad T440p (Fedora Sway) and a MacBook.
 
 ## Repo layout
