@@ -56,6 +56,9 @@ uses a local connection. The Debian exporters remain separately managed.
 
 ## Ordered patching
 
+Each successful real run publishes `homelab_last_patch_timestamp_seconds`
+through Node Exporter, even when packages are already current.
+
 [Patch Linux hosts](ansible/roles/patching/README.md) from ansible01 only.
 Six separate plays stop on failure and keep the Proxmox nodes last. Use
 the [per-host commands and recovery steps](HANDOFF.md#ordered-patching)
