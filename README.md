@@ -85,5 +85,12 @@ These checks require no lab credentials or network access to the lab.
 
 Keep credentials in a password manager or encrypted with Ansible Vault.
 Never stage plaintext secrets. Review changes to the household network
-separately because VLAN 20 carries security cameras. Rebooting docker-01
-requires a person to unlock the disk at the Proxmox console.
+separately because VLAN 20 carries security cameras. docker-01
+unlocks its own disk at boot, but only while ipa01 is up.
+
+## Journal forwarding
+
+[Grafana Alloy](ansible/roles/alloy/README.md) sends systemd journals to
+Loki on docker-01. While Loki listens only on loopback, use the docker-01
+limit in the [rollout and rollback instructions](HANDOFF.md#alloy-rollout).
+The full run stops at lnx01 until Loki is reachable.

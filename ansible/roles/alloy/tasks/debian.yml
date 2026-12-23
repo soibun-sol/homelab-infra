@@ -1,0 +1,34 @@
+---
+- name: Ensure the APT keyring directory exists
+  ansible.builtin.file:
+    path: /etc/apt/keyrings
+    state: directory
+    mode: "0755"
+
+- name: Check for an existing Grafana key
+  ansible.builtin.stat:
+    path: /etc/apt/keyrings/grafana.asc
+  register: alloy_existing_key
+
+- name: Download the Grafana key only if missing
+  ansible.builtin.get_url:
+    url: https://apt.grafana.com/gpg-full.key
+    dest: /etc/apt/keyrings/grafana.asc
+    mode: "0644"
+    force: false
+  register: alloy_key
+  when: not ansible_check_mode and not alloy_existing_key.stat.exists
+
+- name: Ensure an existing signing key is readable by APT
+  ansible.builtin.file:
+    path: /etc/apt/keyrings/grafana.asc
+    mode: "0644"
+  when: alloy_existing_key.stat.exists
+
+- name: Manage the single Grafana APT source
+  ansible.builtin.copy:
+    dest: /etc/apt/sources.list.d/grafana.list
+    content: |
+      deb [signed-by=/etc/apt/keyrings/grafana.asc] https://apt.grafana.com stable main
+    mode: "0644"
+  register: alloy_source

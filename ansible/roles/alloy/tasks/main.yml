@@ -1,0 +1,40 @@
+---
+- name: Require HTTP 200 from Loki before making changes
+  ansible.builtin.uri:
+    url: "{{ alloy_loki_url | regex_replace('/loki/api/v1/push$', '/ready') }}"
+    status_code: 200
+    follow_redirects: none
+    use_proxy: false
+    timeout: 5
+  check_mode: false
+
+- name: Check whether Alloy is already installed
+  ansible.builtin.stat:
+    path: /usr/bin/alloy
+  register: alloy_binary
+
+- name: Configure Grafana packages on Debian systems
+  ansible.builtin.include_tasks: debian.yml
+  when: ansible_facts['os_family'] == 'Debian'
+
+- name: Configure the Grafana RPM repository on Rocky
+  ansible.builtin.yum_repository:
+    name: grafana
+    description: Grafana
+    baseurl: https://rpm.grafana.com
+    enabled: true
+    gpgcheck: true
+    repo_gpgcheck: true
+    sslverify: true
+    gpgkey: https://rpm.grafana.com/gpg.key
+  when: ansible_facts['distribution'] == 'Rocky'
+
+- name: Preview initial installation without requiring package metadata
+  ansible.builtin.debug:
+    msg: Would install Alloy, configure journal forwarding and enable the service.
+  changed_when: true
+  when: ansible_check_mode and not alloy_binary.stat.exists
+
+- name: Install and configure Alloy
+  ansible.builtin.include_tasks: install.yml
+  when: not ansible_check_mode or alloy_binary.stat.exists

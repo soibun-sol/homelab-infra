@@ -1,0 +1,9 @@
+---
+- name: Forward systemd journals to Loki
+  hosts: lnx01,ansible01,ipa01,docker-01,pve2,pve1
+  order: inventory
+  serial: 1
+  any_errors_fatal: true
+  become: true
+  roles:
+    - alloy
