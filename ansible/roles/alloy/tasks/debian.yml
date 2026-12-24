@@ -5,25 +5,14 @@
     state: directory
     mode: "0755"
 
-- name: Check for an existing Grafana key
-  ansible.builtin.stat:
-    path: /etc/apt/keyrings/grafana.asc
-  register: alloy_existing_key
-
-- name: Download the Grafana key only if missing
-  ansible.builtin.get_url:
-    url: https://apt.grafana.com/gpg-full.key
+# Shipped with the role: get_url in ansible-core 2.14 cannot use HTTPS on hosts
+# with Python 3.12 or newer.
+- name: Install the Grafana signing key
+  ansible.builtin.copy:
+    src: grafana.asc
     dest: /etc/apt/keyrings/grafana.asc
     mode: "0644"
-    force: false
   register: alloy_key
-  when: not ansible_check_mode and not alloy_existing_key.stat.exists
-
-- name: Ensure an existing signing key is readable by APT
-  ansible.builtin.file:
-    path: /etc/apt/keyrings/grafana.asc
-    mode: "0644"
-  when: alloy_existing_key.stat.exists
 
 - name: Manage the single Grafana APT source
   ansible.builtin.copy:

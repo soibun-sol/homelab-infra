@@ -13,7 +13,7 @@ Keep the push suffix so the preflight can replace it with `/ready`.
 
 The role assumes Grafana's standard packages and journal group permissions.
 It uses a signed APT source on Ubuntu, Debian and Proxmox, and a signed RPM
-repository on Rocky 9. Existing APT keys are reused. Patching owns upgrades.
+repository on Rocky 9. The APT key ships with the role. Patching owns upgrades.
 The [package environment](https://grafana.com/docs/alloy/latest/configure/linux/)
 is `/etc/default/alloy` on Debian systems and `/etc/sysconfig/alloy` on Rocky.
 Only `CUSTOM_ARGS` is set to `--disable-reporting`. This keeps the default
@@ -32,7 +32,7 @@ loopback listener and leaves `OTEL_CUSTOM_ARGS` intact.
 
 Use the [rollout runbook](../../../HANDOFF.md#alloy-rollout) from ansible01.
 Even in check mode each host must get HTTP 200 from Loki before any changes.
-On a fresh host check mode previews installation without downloading the key
+On a fresh host check mode previews installation without installing the key
 or requiring package metadata, the service account or the binary. A real
 run validates the candidate before replacement, applies pending restarts,
 then checks systemd and Alloy readiness. Readiness alone cannot prove
