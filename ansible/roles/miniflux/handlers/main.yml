@@ -1,0 +1,18 @@
+---
+- name: Reload PostgreSQL
+  ansible.builtin.systemd:
+    name: postgresql
+    state: reloaded
+  when: not ansible_check_mode
+
+- name: Restart Miniflux
+  ansible.builtin.systemd:
+    name: miniflux
+    state: restarted
+  when: not ansible_check_mode
+
+- name: Reload nginx
+  ansible.builtin.systemd:
+    name: nginx
+    state: reloaded
+  when: not ansible_check_mode

@@ -1,0 +1,6 @@
+---
+- name: Manage the RSS reader on lnx01
+  hosts: lnx01
+  become: true
+  roles:
+    - miniflux

@@ -1,0 +1,37 @@
+---
+- name: Protect database dumps and role hashes
+  ansible.builtin.file:
+    path: /var/lib/pgsql/backups
+    state: directory
+    owner: postgres
+    group: postgres
+    mode: '0700'
+  when: not ansible_check_mode or 'postgresql.service' in ansible_facts.services
+
+- name: Install the nightly backup script
+  ansible.builtin.copy:
+    src: pg-backup
+    dest: /usr/local/sbin/pg-backup
+    owner: root
+    group: root
+    mode: '0755'
+    backup: true
+
+- name: Install the backup units
+  ansible.builtin.copy:
+    src: "{{ item }}"
+    dest: "/etc/systemd/system/{{ item }}"
+    owner: root
+    group: root
+    mode: '0644'
+    backup: true
+  loop: [pg-backup.service, pg-backup.timer]
+  register: miniflux_units
+
+- name: Enable and start the backup timer
+  ansible.builtin.systemd:
+    name: pg-backup.timer
+    daemon_reload: "{{ miniflux_units.changed }}"
+    enabled: true
+    state: started
+  when: not ansible_check_mode

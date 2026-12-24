@@ -1,0 +1,26 @@
+#!/bin/bash
+# Nightly copy of the miniflux database. Keeps 14 days.
+set -euo pipefail
+umask 077
+cd /
+db=miniflux
+dir=/var/lib/pgsql/backups
+out="$dir/$db-$(date +%Y%m%d-%H%M).dump"
+metrics=/var/lib/prometheus/node-exporter
+
+runuser -u postgres -- pg_dump -Fc -f "$out.tmp" "$db"
+# A dump that can't be read back is not a backup.
+runuser -u postgres -- pg_restore --list "$out.tmp" | grep "TABLE DATA public entries" >/dev/null
+mv "$out.tmp" "$out"
+runuser -u postgres -- pg_dumpall --roles-only -f "$dir/roles.sql"
+
+find "$dir" -name "$db-*.dump" -mtime +14 -delete
+find "$dir" -name "$db-*.tmp" -mtime +1 -delete
+
+if [ -d "$metrics" ]; then
+  printf 'homelab_pgdump_last_success_timestamp_seconds{db="%s"} %s\nhomelab_pgdump_size_bytes{db="%s"} %s\n' \
+    "$db" "$(date +%s)" "$db" "$(stat -c %s "$out")" > "$metrics/pgdump.prom.tmp"
+  chmod 644 "$metrics/pgdump.prom.tmp"
+  mv "$metrics/pgdump.prom.tmp" "$metrics/pgdump.prom"
+fi
+echo "saved $out ($(stat -c %s "$out") bytes)"
