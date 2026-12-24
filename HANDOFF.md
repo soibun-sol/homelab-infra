@@ -412,3 +412,66 @@ ansible "$host" -b -K -m ansible.builtin.command -a 'alloy validate /etc/alloy/c
 Verify on core 2.14.18, check second-run results and query
 `{job="journal", host="docker-01"}` in Grafana Explore, then check each
 additional host after rollout. Review PR CI before merging.
+
+## 2026-12-23 — Miniflux on lnx01
+
+**Objective and changes**
+
+Capture the existing RSS stack on lnx01 only. The role checks manual TLS
+material before deployment, manages PostgreSQL 18 through psql, verifies
+the unsigned Miniflux 2.3.6 RPM by SHA256, configures nginx and HTTPS,
+and installs the nightly backup timer. Existing database objects are
+preserved. Only the initial login creation receives the password on stdin.
+Keep the Vault file outside Git. No inventory or collection changes.
+
+**Files modified**
+
+README.md, HANDOFF.md, ansible/playbooks/miniflux.yml and
+ansible/roles/miniflux/ (README.md, tasks, handlers, files and templates).
+
+**Validation on the T440p from the repository root**
+
+```bash
+yamllint .
+ansible-lint --offline ansible/
+bash -n ansible/roles/miniflux/files/pg-backup
+ansible-playbook --syntax-check ansible/playbooks/miniflux.yml
+ansible-playbook --list-hosts ansible/playbooks/miniflux.yml
+```
+
+Both linters passed. The local firewalld library used fallback settings
+because its system configuration was unreadable. Bash syntax passed.
+Syntax and host listing passed with Python 3.11, core 2.14.18 and
+ansible.posix 1.6.1. Only lnx01 was listed. Temporary localhost fixtures
+tested password rejection and duplicate HBA rule placement with changed=0
+on repeat. A simulated fresh-host dry run passed with package, service and
+SELinux state mocked. No lab connection or live service tests.
+
+**Rollout on ansible01 as keegan**
+
+Use the existing quoted alphanumeric password in the external Vault file.
+Check manual TLS prerequisites and take the six-file snapshot in the
+[role README](ansible/roles/miniflux/README.md#rollout-from-ansible01)
+after the dry run and before the first real run.
+
+```bash
+vault="$HOME/miniflux.vault.yml"
+ansible-playbook --check --diff ansible/playbooks/miniflux.yml -K --ask-vault-pass -e "@$vault"
+# Pause here for the snapshot on lnx01.
+ansible-playbook ansible/playbooks/miniflux.yml -K --ask-vault-pass -e "@$vault"
+ansible-playbook ansible/playbooks/miniflux.yml -K --ask-vault-pass -e "@$vault"
+```
+
+**Rollback**
+
+From ansible01 use `ssh keegan@lnx01` and `sudo -i`, then run the
+[restore commands](ansible/roles/miniflux/README.md#rollback) with the
+recorded snapshot. They restore only configuration, script and units,
+validate before reload and leave database files and backups untouched.
+No package or migration reversal is attempted.
+
+**Open issues and next steps**
+
+PR CI, both Rocky 9 dry runs and live verification remain pending. Confirm
+both HTTP 200 checks, enforcing SELinux and changed=0 on the repeat run.
+Check the next 01:30 backup and its textfile metrics.

@@ -1,0 +1,52 @@
+---
+- name: Inspect installed RPMs
+  ansible.builtin.package_facts:
+    manager: rpm
+
+- name: Install the verified upstream build
+  when:
+    - not ansible_check_mode
+    - >-
+      ansible_facts.packages.get('miniflux', [])
+      | selectattr('version', 'equalto', '2.3.6')
+      | selectattr('release', 'equalto', '1.0')
+      | selectattr('arch', 'equalto', 'x86_64') | list | length == 0
+  vars:
+    miniflux_file: miniflux-2.3.6-1.0.x86_64.rpm
+  block:
+    - name: Verify the unsigned RPM against its pinned SHA256 digest
+      ansible.builtin.get_url:
+        url: "https://github.com/miniflux/v2/releases/download/2.3.6/{{ miniflux_file }}"
+        dest: "/var/cache/{{ miniflux_file }}"
+        checksum: sha256:51059d10bee61a563c5ae07b0955d86af1d0545506f0b6692413d2089b5930ae
+        mode: '0644'
+
+    - name: Install the local RPM
+      ansible.builtin.dnf:
+        name: "/var/cache/{{ miniflux_file }}"
+        state: present
+        disable_gpg_check: true
+        allow_downgrade: true
+      notify: Restart Miniflux
+
+- name: Write private Miniflux settings
+  ansible.builtin.template:
+    src: miniflux.conf.j2
+    dest: /etc/miniflux.conf
+    owner: root
+    group: root
+    mode: '0600'
+    backup: true
+  no_log: true
+  diff: false
+  notify: Restart Miniflux
+
+- name: Apply package and configuration changes together
+  ansible.builtin.meta: flush_handlers
+
+- name: Enable and start Miniflux
+  ansible.builtin.systemd:
+    name: miniflux
+    enabled: true
+    state: started
+  when: not ansible_check_mode or 'miniflux.service' in ansible_facts.services

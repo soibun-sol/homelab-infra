@@ -1,0 +1,109 @@
+---
+- name: Inspect enabled PostgreSQL streams
+  ansible.builtin.command: dnf -q module list --enabled postgresql
+  environment:
+    LC_ALL: C
+  register: miniflux_stream
+  changed_when: false
+  failed_when: >-
+    miniflux_stream.rc != 0 and 'No matching Modules' not in miniflux_stream.stderr
+  check_mode: false
+
+- name: Enable PostgreSQL 18
+  ansible.builtin.command: dnf -y module enable postgresql:18
+  when: miniflux_stream.stdout is not search('(?m)^postgresql\s+18\b')
+  changed_when: true
+
+- name: Install PostgreSQL from the enabled stream
+  ansible.builtin.dnf:
+    name: [postgresql-server, postgresql-contrib]
+    state: present
+  when: not ansible_check_mode or miniflux_stream.stdout is search('(?m)^postgresql\s+18\b')
+
+- name: Initialize a new cluster only
+  ansible.builtin.command: postgresql-setup --initdb
+  args:
+    creates: /var/lib/pgsql/data/PG_VERSION
+
+- name: Enable and start PostgreSQL
+  ansible.builtin.systemd:
+    name: postgresql
+    enabled: true
+    state: started
+  when: not ansible_check_mode or 'postgresql.service' in ansible_facts.services
+
+- name: Read existing client authentication rules
+  ansible.builtin.slurp:
+    src: /var/lib/pgsql/data/pg_hba.conf
+  register: miniflux_hba
+  when: >-
+    not ansible_check_mode or
+    ansible_facts.services.get('postgresql.service', {}).get('state') == 'running'
+
+- name: Configure a running cluster
+  when: miniflux_hba is not skipped
+  vars:
+    miniflux_psql: runuser -u postgres -- psql -XAt -v ON_ERROR_STOP=1 -d postgres
+    # Capture the prefix once so later host all rules stay untouched.
+    miniflux_prefix: '(?ms)\A(.*?)(?=^[ \t]*host[ \t]+all[ \t]+)'
+    miniflux_replacement: '\g<1>{{ miniflux_rule }}\n'
+    miniflux_rule: 'host    miniflux        miniflux        127.0.0.1/32            scram-sha-256'
+    miniflux_existing: >-
+      (?m)^[ \t]*host[ \t]+miniflux[ \t]+miniflux[ \t]+127\.0\.0\.1/32[ \t]+scram-sha-256[ \t]*\n
+    miniflux_original: "{{ miniflux_hba.content | b64decode }}"
+  block:
+    - name: Require a host all rule as the insertion point
+      ansible.builtin.assert:
+        that: miniflux_original is search(miniflux_prefix)
+
+    - name: Place one SCRAM rule before the first host all rule
+      ansible.builtin.copy:
+        dest: /var/lib/pgsql/data/pg_hba.conf
+        content: >-
+          {{ miniflux_original | regex_replace(miniflux_existing, '')
+             | regex_replace(miniflux_prefix, miniflux_replacement) }}
+        owner: postgres
+        group: postgres
+        mode: '0600'
+        backup: true
+      notify: Reload PostgreSQL
+
+    - name: Reject invalid authentication rules before reload
+      ansible.builtin.command: "{{ miniflux_psql }}"
+      args:
+        stdin: SELECT line_number, error FROM pg_hba_file_rules WHERE error IS NOT NULL;
+      register: miniflux_errors
+      changed_when: false
+      failed_when: miniflux_errors.rc != 0 or miniflux_errors.stdout != ''
+      check_mode: false
+
+    - name: Apply validated authentication changes
+      ansible.builtin.meta: flush_handlers
+
+    - name: Look up existing login and database
+      ansible.builtin.command: "{{ miniflux_psql }}"
+      args:
+        stdin: |
+          SELECT 'login' FROM pg_roles WHERE rolname = 'miniflux';
+          SELECT 'database' FROM pg_database WHERE datname = 'miniflux';
+      register: miniflux_objects
+      changed_when: false
+      check_mode: false
+
+    - name: Create the login once using standard input
+      ansible.builtin.command: "{{ miniflux_psql }}"
+      args:
+        stdin: |
+          SET password_encryption = 'scram-sha-256';
+          CREATE ROLE miniflux LOGIN PASSWORD '{{ miniflux_db_password }}';
+      when: "'login' not in miniflux_objects.stdout_lines"
+      changed_when: true
+      no_log: true
+      diff: false
+
+    - name: Create the database once
+      ansible.builtin.command: "{{ miniflux_psql }}"
+      args:
+        stdin: CREATE DATABASE miniflux OWNER miniflux;
+      when: "'database' not in miniflux_objects.stdout_lines"
+      changed_when: true

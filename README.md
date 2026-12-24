@@ -94,3 +94,9 @@ unlocks its own disk at boot, but only while ipa01 is up.
 Loki on docker-01. While Loki listens only on loopback, use the docker-01
 limit in the [rollout and rollback instructions](HANDOFF.md#alloy-rollout).
 The full run stops at lnx01 until Loki is reachable.
+
+## RSS reader
+
+[Miniflux 2.3.6](ansible/roles/miniflux/README.md) runs on lnx01 with
+PostgreSQL 18, nginx and a nightly database backup. The role README covers
+the external Vault file, manual FreeIPA certificate, rollout and rollback.

@@ -1,0 +1,69 @@
+---
+- name: Validate the external credential privately
+  ansible.builtin.set_fact:
+    miniflux_password_valid: >-
+      {{ miniflux_db_password is defined and miniflux_db_password is string
+         and miniflux_db_password is match('^[A-Za-z0-9]+\Z') }}
+  no_log: true
+  diff: false
+
+- name: Require a password before changing the host
+  ansible.builtin.assert:
+    that: miniflux_password_valid | bool
+    fail_msg: >-
+      Supply miniflux_db_password as a quoted, nonempty string of ASCII letters
+      and digits only via -e @file from an external Ansible Vault file.
+
+- name: Check manual TLS prerequisites
+  ansible.builtin.import_tasks: tls.yml
+
+- name: Collect installed service states for dry runs
+  ansible.builtin.service_facts:
+  when: ansible_check_mode
+
+- name: Configure PostgreSQL
+  ansible.builtin.import_tasks: postgres.yml
+
+- name: Configure Miniflux
+  ansible.builtin.import_tasks: app.yml
+
+- name: Configure the HTTPS endpoint
+  ansible.builtin.import_tasks: nginx.yml
+
+- name: Schedule database backups
+  ansible.builtin.import_tasks: backup.yml
+
+- name: Verify both endpoints after service changes
+  ansible.builtin.command:
+    argv:
+      - curl
+      - --silent
+      - --show-error
+      - --noproxy
+      - '*'
+      - --max-time
+      - '5'
+      - --insecure
+      - --resolve
+      - rss.lab.home.arpa:443:127.0.0.1
+      - --output
+      - /dev/null
+      - --write-out
+      - '%{http_code}'
+      - "{{ item }}/healthcheck"
+  loop:
+    - http://127.0.0.1:8080
+    - https://rss.lab.home.arpa
+  register: miniflux_health
+  changed_when: false
+  until: miniflux_health.rc == 0 and miniflux_health.stdout == '200'
+  retries: 12
+  delay: 5
+  when: not ansible_check_mode
+
+- name: Confirm SELinux is enforcing
+  ansible.builtin.command: getenforce
+  register: miniflux_selinux
+  changed_when: false
+  check_mode: false
+  failed_when: miniflux_selinux.stdout != 'Enforcing'

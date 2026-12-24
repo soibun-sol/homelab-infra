@@ -1,0 +1,49 @@
+---
+- name: Install nginx and SELinux management bindings
+  ansible.builtin.dnf:
+    name: [nginx, python3-libsemanage, python3-libselinux]
+    state: present
+  register: miniflux_proxy_packages
+
+- name: Persist the SELinux relay permission
+  ansible.posix.seboolean:
+    name: httpd_can_network_relay
+    state: true
+    persistent: true
+  when: not ansible_check_mode or not miniflux_proxy_packages.changed
+
+- name: Install the RSS virtual host
+  ansible.builtin.copy:
+    src: miniflux.conf
+    dest: /etc/nginx/conf.d/miniflux.conf
+    owner: root
+    group: root
+    mode: '0644'
+    backup: true
+  when: not ansible_check_mode or 'nginx.service' in ansible_facts.services
+  notify: Reload nginx
+
+- name: Validate the full nginx configuration before start or reload
+  ansible.builtin.command: nginx -t
+  changed_when: false
+  when: not ansible_check_mode
+
+- name: Enable and start nginx
+  ansible.builtin.systemd:
+    name: nginx
+    enabled: true
+    state: started
+  when: not ansible_check_mode or 'nginx.service' in ansible_facts.services
+
+- name: Apply the tested nginx configuration
+  ansible.builtin.meta: flush_handlers
+
+- name: Allow HTTPS now and after reboot
+  ansible.posix.firewalld:
+    service: https
+    permanent: true
+    immediate: true
+    state: enabled
+  when: >-
+    not ansible_check_mode or
+    ansible_facts.services.get('firewalld.service', {}).get('state') == 'running'

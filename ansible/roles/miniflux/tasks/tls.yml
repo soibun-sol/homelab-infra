@@ -1,0 +1,45 @@
+---
+- name: Check for the FreeIPA certificate and key without reading their contents
+  ansible.builtin.stat:
+    path: "{{ item }}"
+    follow: true
+    get_checksum: false
+    get_mime: false
+    get_attributes: false
+  loop:
+    - /etc/pki/nginx/rss.crt
+    - /etc/pki/nginx/private/rss.key
+  register: miniflux_tls
+
+- name: Report missing manual prerequisites during a dry run
+  ansible.builtin.debug:
+    msg: "Install {{ item.item }} before a real run."
+  loop: "{{ miniflux_tls.results }}"
+  when: ansible_check_mode and not (item.stat.isreg | default(false))
+
+- name: Require both manual TLS files before deployment
+  ansible.builtin.assert:
+    that: item.stat.isreg | default(false)
+    fail_msg: "Missing {{ item.item }}. Install the FreeIPA certificate and key manually."
+  loop: "{{ miniflux_tls.results }}"
+  when: not ansible_check_mode
+
+- name: Validate installed TLS material locally on the target
+  when:
+    - miniflux_tls.results[0].stat.isreg | default(false)
+    - miniflux_tls.results[1].stat.isreg | default(false)
+  check_mode: false
+  block:
+    - name: Reject an invalid certificate or one expiring within 30 days
+      ansible.builtin.command: openssl x509 -in /etc/pki/nginx/rss.crt -noout -checkend 2592000
+      changed_when: false
+
+    - name: Verify that the certificate and private key have matching public keys
+      ansible.builtin.shell: |
+        set -euo pipefail
+        cert=$(openssl x509 -in /etc/pki/nginx/rss.crt -pubkey -noout)
+        key=$(openssl pkey -in /etc/pki/nginx/private/rss.key -passin pass: -pubout)
+        [[ "$cert" == "$key" ]] || { echo 'Certificate and key do not match' >&2; exit 1; }
+      args:
+        executable: /bin/bash
+      changed_when: false
