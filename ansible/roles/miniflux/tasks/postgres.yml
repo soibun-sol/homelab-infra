@@ -11,14 +11,14 @@
 
 - name: Enable PostgreSQL 18
   ansible.builtin.command: dnf -y module enable postgresql:18
-  when: miniflux_stream.stdout is not search('(?m)^postgresql\s+18\b')
+  when: miniflux_stream.stdout is not search('(?m)^postgresql\s+18\s')
   changed_when: true
 
 - name: Install PostgreSQL from the enabled stream
   ansible.builtin.dnf:
     name: [postgresql-server, postgresql-contrib]
     state: present
-  when: not ansible_check_mode or miniflux_stream.stdout is search('(?m)^postgresql\s+18\b')
+  when: not ansible_check_mode or miniflux_stream.stdout is search('(?m)^postgresql\s+18\s')
 
 - name: Initialize a new cluster only
   ansible.builtin.command: postgresql-setup --initdb
