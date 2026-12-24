@@ -1,0 +1,111 @@
+---
+- name: Check for a parseable public key without logging fingerprints
+  ansible.builtin.command: ssh-keygen -l -f /home/keegan/.ssh/authorized_keys
+  check_mode: false
+  changed_when: false
+  failed_when: false
+  no_log: true
+  register: hardening_keys
+
+- name: Prevent locking out keegan
+  ansible.builtin.assert:
+    that:
+      - hardening_keys.rc == 0
+      - hardening_keys.stdout | length > 0
+    fail_msg: /home/keegan/.ssh/authorized_keys is missing or contains no valid public key.
+
+- name: List SSH includes in filename order
+  ansible.builtin.command: >-
+    find /etc/ssh/sshd_config.d -maxdepth 1 -name *.conf -printf '%f\n'
+  changed_when: false
+  check_mode: false
+  register: hardening_includes
+
+- name: Require the homelab policy to sort first
+  ansible.builtin.assert:
+    that:
+      - >-
+        (hardening_includes.stdout_lines + ['01-homelab.conf'])
+        | sort(case_sensitive=true) | first == '01-homelab.conf'
+    fail_msg: An earlier SSH include could override this policy. Review drop-in ordering.
+
+- name: Inspect current SSH drop-in
+  ansible.builtin.stat:
+    path: /etc/ssh/sshd_config.d/01-homelab.conf
+  register: hardening_previous
+
+- name: Save existing drop-in for recovery
+  ansible.builtin.slurp:
+    src: /etc/ssh/sshd_config.d/01-homelab.conf
+  when: hardening_previous.stat.exists
+  register: hardening_original
+
+- name: Install validated SSH policy
+  ansible.builtin.template:
+    src: 01-homelab.conf.j2
+    dest: /etc/ssh/sshd_config.d/01-homelab.conf
+    owner: root
+    group: root
+    mode: "0600"
+    backup: true
+    validate: /usr/sbin/sshd -t -f %s
+  register: hardening_policy
+
+- name: Verify the full configuration and effective access
+  when: not ansible_check_mode
+  block:
+    - name: Validate the complete SSH configuration
+      ansible.builtin.command: /usr/sbin/sshd -t
+      changed_when: false
+
+    - name: Reload validated SSH policy immediately before testing access # noqa: no-handler
+      ansible.builtin.systemd:
+        name: sshd
+        state: reloaded
+      register: hardening_reload
+      when: hardening_policy.changed
+
+    - name: Check password exceptions and root login for each connection
+      ansible.builtin.command: >-
+        /usr/sbin/sshd -T -C user={{ item.user }},host={{ item.addr }},addr={{ item.addr }}
+      loop:
+        - {user: keegan, addr: 192.168.10.20, password: "no"}
+        - {user: keegan, addr: 192.168.30.50, password: "no"}
+        - {user: probe@corp.home.arpa, addr: 192.168.10.20, password: "yes"}
+        - {user: probe@corp.home.arpa, addr: 192.168.30.50, password: "no"}
+      register: hardening_effective
+      changed_when: false
+      failed_when: >-
+        hardening_effective.rc != 0 or
+        'permitrootlogin no' not in hardening_effective.stdout_lines or
+        ('passwordauthentication ' ~ item.password) not in hardening_effective.stdout_lines
+  rescue:
+    - name: Restore existing policy and metadata
+      ansible.builtin.copy:
+        content: "{{ hardening_original.content | b64decode }}"
+        dest: /etc/ssh/sshd_config.d/01-homelab.conf
+        owner: "{{ hardening_previous.stat.uid }}"
+        group: "{{ hardening_previous.stat.gid }}"
+        mode: "{{ hardening_previous.stat.mode }}"
+      when: hardening_policy.changed and hardening_previous.stat.exists
+
+    - name: Withdraw newly introduced policy
+      ansible.builtin.file:
+        path: /etc/ssh/sshd_config.d/01-homelab.conf
+        state: absent
+      when: hardening_policy.changed and not hardening_previous.stat.exists
+
+    - name: Validate restored configuration before recovery reload # noqa: no-handler
+      ansible.builtin.command: /usr/sbin/sshd -t
+      changed_when: false
+      when: hardening_policy.changed
+
+    - name: Reload restored configuration if activation was attempted
+      ansible.builtin.systemd:
+        name: sshd
+        state: reloaded
+      when: hardening_policy.changed and hardening_reload is defined
+
+    - name: Stop rollout on SSH failure
+      ansible.builtin.fail:
+        msg: "SSH policy failed at {{ ansible_failed_task.name }}. Check console access."

@@ -1,0 +1,7 @@
+PermitRootLogin no
+PubkeyAuthentication yes
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+MaxAuthTries 4
+Match User {{ hardening_password_users }} Address 192.168.10.20
+    PasswordAuthentication yes

@@ -1,0 +1,9 @@
+---
+- name: Harden Rocky Linux in rollout order
+  hosts: lnx01,ansible01,ipa01
+  order: inventory
+  serial: 1
+  any_errors_fatal: true
+  become: true
+  roles:
+    - hardening

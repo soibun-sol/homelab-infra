@@ -14,6 +14,12 @@ Proxmox homelab. The inventory includes both Proxmox nodes, docker-01, ipa01, ln
 - `docs/decisions/` holds architectural decisions. `HANDOFF.md` records changes,
   validation and operational steps.
 
+## Rocky 9 hardening
+
+The [hardening runbook](ansible/roles/hardening/README.md) covers SSH access,
+fail2ban and VM timekeeping. Run from ansible01 in order through lnx01,
+ansible01 and ipa01. Keep the Proxmox console available for recovery.
+
 ## Proxmox fail2ban
 
 The [fail2ban role](ansible/roles/fail2ban/) manages SSH and web UI jails.

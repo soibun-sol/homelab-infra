@@ -1,0 +1,11 @@
+[DEFAULT]
+enabled = false
+backend = systemd
+ignoreip = 127.0.0.1/8 ::1 192.168.10.20 192.168.30.31
+bantime = 2h
+findtime = 10m
+maxretry = 5
+banaction = {{ 'nftables' if inventory_hostname == 'ansible01' else 'firewallcmd-rich-rules' }}
+
+[sshd]
+enabled = true

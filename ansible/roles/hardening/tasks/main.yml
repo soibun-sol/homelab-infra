@@ -1,0 +1,29 @@
+---
+- name: Require an approved Rocky 9 host
+  ansible.builtin.assert:
+    that:
+      - inventory_hostname in ['lnx01', 'ansible01', 'ipa01']
+      - ansible_facts['distribution'] == 'Rocky'
+      - ansible_facts['distribution_major_version'] == '9'
+
+- name: Configure SSH before installing packages
+  ansible.builtin.import_tasks: ssh.yml
+
+- name: Configure fail2ban
+  ansible.builtin.import_tasks: fail2ban.yml
+
+- name: Maintain time synchronization on VMs
+  when: inventory_hostname != 'ansible01'
+  block:
+    - name: Install chrony
+      ansible.builtin.dnf:
+        name: chrony
+        state: present
+      register: hardening_chrony
+
+    - name: Enable and start chronyd without managing its sources
+      ansible.builtin.systemd:
+        name: chronyd
+        enabled: true
+        state: started
+      when: not ansible_check_mode or not hardening_chrony.changed

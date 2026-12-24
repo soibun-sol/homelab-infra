@@ -1,0 +1,55 @@
+---
+- name: Install only the required fail2ban backend and dependencies
+  ansible.builtin.dnf:
+    name:
+      - fail2ban-server
+      - python3-systemd
+      - "{{ 'nftables' if inventory_hostname == 'ansible01' else 'fail2ban-firewalld' }}"
+    exclude: "{{ 'firewalld*' if inventory_hostname == 'ansible01' else omit }}"
+    install_weak_deps: false
+    state: present
+
+- name: Check whether the package configuration directory exists
+  ansible.builtin.stat:
+    path: /etc/fail2ban
+  register: hardening_directory
+
+- name: Configure the SSH jail
+  ansible.builtin.template:
+    src: jail.local.j2
+    dest: /etc/fail2ban/jail.local
+    owner: root
+    group: root
+    mode: "0644"
+    backup: true
+  when: not ansible_check_mode or hardening_directory.stat.exists
+  register: hardening_jail
+
+- name: Activate and verify fail2ban
+  when: not ansible_check_mode
+  block:
+    - name: Test merged jail configuration
+      ansible.builtin.command: fail2ban-client -t
+      changed_when: false
+
+    - name: Enable fail2ban and apply jail changes
+      ansible.builtin.systemd:
+        name: fail2ban
+        enabled: true
+        state: "{{ 'restarted' if hardening_jail.changed else 'started' }}"
+
+    - name: Wait for the SSH jail
+      ansible.builtin.command: fail2ban-client status sshd
+      changed_when: false
+      register: hardening_status
+      until: hardening_status.rc == 0
+      retries: 5
+      delay: 2
+
+    - name: Confirm no additional jails are active
+      ansible.builtin.command: fail2ban-client status
+      changed_when: false
+      register: hardening_jails
+      failed_when: >-
+        hardening_jails.rc != 0 or
+        not (hardening_jails.stdout is search('Jail list:\s+sshd\s*$'))
