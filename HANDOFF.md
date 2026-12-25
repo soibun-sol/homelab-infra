@@ -535,3 +535,61 @@ on affected hosts in reverse order. Packages remain installed.
 No lab connections. PR CI, dry run, real run and changed=0 verification
 remain pending. Verify new key sessions and check ansible01 for nftables
 permission errors with `sudo journalctl -u fail2ban -b`.
+
+## 2026-12-24 — SSH key access and Proxmox fail2ban
+
+Adopt the three existing SSH drop-ins without changing their contents.
+Preserve Proxmox root key access and disable root login on docker-01.
+The role checks the inventory user's keys, validates before reload and
+restores the previous file on failed full validation. Aggressive SSH
+matching covers failed attempts against real accounts. Rocky is unchanged.
+
+**Files modified**
+
+README.md, HANDOFF.md, ansible/playbooks/ssh_keys_only.yml,
+ansible/inventory/host_vars/docker-01.yml,
+ansible/roles/ssh_keys_only/{README.md,defaults/main.yml,tasks/main.yml,templates/01-homelab.conf.j2}
+and ansible/roles/fail2ban/{README.md,templates/jail.local.j2}.
+
+**Local validation on the T440p from the repo root**
+
+```bash
+export ANSIBLE_HOME=$PWD/.ansible XDG_CACHE_HOME=$PWD/.ansible/cache
+yamllint .
+ansible-lint --offline
+git diff --check
+export PYTHONPATH=/tmp/hardening-test/lib/core PATH=/tmp/hardening-test/lib/core/bin:$PATH
+ansible-playbook --syntax-check ansible/playbooks/ssh_keys_only.yml
+ansible-playbook /tmp/ssh-success.yml
+ansible-playbook /tmp/ssh-order.yml
+```
+
+Lint and whitespace checks passed. Core 2.14.18 passed syntax. Temporary
+controller-only simulations with facts disabled confirmed pve2, pve1,
+docker-01 in order and an intentional failure on pve1 stopped docker-01.
+Both template variants passed a local byte comparison.
+
+**Lab steps and rollback**
+
+Save the console backups in the [SSH runbook](ansible/roles/ssh_keys_only/README.md#run)
+and [fail2ban instructions](README.md#proxmox-fail2ban) first.
+As keegan on ansible01 from the repository root, review each dry run
+before applying. Expect no SSH changes and at most the SSH jail mode diff.
+
+```sh
+ansible-playbook --check --diff ansible/playbooks/ssh_keys_only.yml
+ansible-playbook ansible/playbooks/ssh_keys_only.yml
+ansible-playbook ansible/playbooks/ssh_keys_only.yml
+ansible-playbook --check --diff ansible/playbooks/fail2ban.yml
+ansible-playbook ansible/playbooks/fail2ban.yml
+ansible-playbook ansible/playbooks/fail2ban.yml
+```
+
+For rollback use the linked fail2ban restore commands on affected nodes
+and the [SSH console restore commands](ansible/roles/ssh_keys_only/README.md#rollback)
+in reverse rollout order.
+
+**Open issues and next steps**
+
+No lab connections. PR CI and live checks remain pending. Confirm fresh
+key logins and changed=0 on repeat runs.

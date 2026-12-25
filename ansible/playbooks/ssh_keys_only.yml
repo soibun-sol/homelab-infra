@@ -1,0 +1,9 @@
+---
+- name: Enforce key login on pve2, pve1, then docker-01
+  hosts: pve2,pve1,docker-01
+  order: reverse_sorted
+  serial: 1
+  any_errors_fatal: true
+  become: true
+  roles:
+    - ssh_keys_only

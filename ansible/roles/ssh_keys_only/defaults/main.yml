@@ -1,0 +1,2 @@
+---
+ssh_keys_only_root_login: "prohibit-password"
