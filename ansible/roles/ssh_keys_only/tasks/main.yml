@@ -1,0 +1,107 @@
+---
+- name: Require the expected host, login account and root policy
+  ansible.builtin.assert:
+    that:
+      - inventory_hostname in ['pve2', 'pve1', 'docker-01']
+      - ansible_facts['distribution'] in ['Debian', 'Ubuntu']
+      - ansible_user == ('ubuntuserver' if inventory_hostname == 'docker-01' else 'root')
+      - >-
+        ssh_keys_only_root_login == ('no' if inventory_hostname == 'docker-01'
+        else 'prohibit-password')
+
+- name: Resolve the connecting user's home directory before checking keys
+  ansible.builtin.getent:
+    database: passwd
+    key: "{{ ansible_user }}"
+
+- name: Read public keys through any Proxmox symlink without logging fingerprints
+  ansible.builtin.command:
+    argv:
+      - ssh-keygen
+      - -l
+      - -f
+      - "{{ ansible_facts['getent_passwd'][ansible_user][4] }}/.ssh/authorized_keys"
+  register: ssh_keys_only_keys
+  check_mode: false
+  changed_when: false
+  failed_when: false
+  no_log: true
+
+- name: Prevent SSH lockout
+  ansible.builtin.assert:
+    that:
+      - ssh_keys_only_keys.rc == 0
+      - ssh_keys_only_keys.stdout | trim | length > 0
+    fail_msg: >-
+      Cannot read a valid public key from ~{{ ansible_user }}/.ssh/authorized_keys.
+      Check the file and ssh-keygen before retrying.
+
+- name: Record existing policy metadata
+  ansible.builtin.stat:
+    path: /etc/ssh/sshd_config.d/01-homelab.conf
+  register: ssh_keys_only_previous
+
+- name: Save the existing policy for rollback
+  ansible.builtin.slurp:
+    src: /etc/ssh/sshd_config.d/01-homelab.conf
+  register: ssh_keys_only_original
+
+- name: Validate the candidate before replacing the SSH drop-in
+  ansible.builtin.template:
+    src: 01-homelab.conf.j2
+    dest: /etc/ssh/sshd_config.d/01-homelab.conf
+    owner: root
+    group: root
+    mode: "0600"
+    validate: /usr/sbin/sshd -t -f %s
+  register: ssh_keys_only_policy
+
+- name: Verify installed configuration and activate changes
+  when: not ansible_check_mode
+  block:
+    - name: Test the full SSH configuration
+      ansible.builtin.command: /usr/sbin/sshd -t
+      changed_when: false
+
+    - name: Reload ssh before checking effective settings # noqa: no-handler
+      ansible.builtin.systemd:
+        name: ssh
+        state: reloaded
+      when: ssh_keys_only_policy.changed
+      register: ssh_keys_only_reload
+
+    - name: Read effective SSH settings
+      ansible.builtin.command: /usr/sbin/sshd -T
+      changed_when: false
+      register: ssh_keys_only_effective
+
+    - name: Verify both interactive authentication methods are disabled
+      ansible.builtin.assert:
+        that:
+          - "'passwordauthentication no' in ssh_keys_only_effective.stdout_lines"
+          - "'kbdinteractiveauthentication no' in ssh_keys_only_effective.stdout_lines"
+  rescue:
+    - name: Restore the previous file and permissions # noqa: no-handler
+      ansible.builtin.copy:
+        content: "{{ ssh_keys_only_original.content | b64decode }}"
+        dest: /etc/ssh/sshd_config.d/01-homelab.conf
+        owner: "{{ ssh_keys_only_previous.stat.uid }}"
+        group: "{{ ssh_keys_only_previous.stat.gid }}"
+        mode: "{{ ssh_keys_only_previous.stat.mode }}"
+      when: ssh_keys_only_policy.changed
+
+    - name: Reactivate the previous policy if reload was attempted
+      when: ssh_keys_only_policy.changed and ssh_keys_only_reload is defined
+      block:
+        - name: Test restored configuration
+          ansible.builtin.command: /usr/sbin/sshd -t
+          changed_when: false
+
+        - name: Reload restored configuration
+          ansible.builtin.systemd:
+            name: ssh
+            state: reloaded
+
+    - name: Stop the rollout
+      ansible.builtin.fail:
+        msg: "SSH policy failed at {{ ansible_failed_task.name }}. Check console access."

@@ -20,39 +20,41 @@ The [hardening runbook](ansible/roles/hardening/README.md) covers SSH access,
 fail2ban and VM timekeeping. Run from ansible01 in order through lnx01,
 ansible01 and ipa01. Keep the Proxmox console available for recovery.
 
+## Debian and Ubuntu SSH
+
+Follow the [SSH key runbook](ansible/roles/ssh_keys_only/README.md) for
+console backups, check mode, apply and recovery. The rollout stops on the
+first failure and runs one host at a time through pve2, pve1 and docker-01.
+
 ## Proxmox fail2ban
 
-The [fail2ban role](ansible/roles/fail2ban/) manages SSH and web UI jails.
-On ansible01 as `keegan`, start in the existing working repository with
-Ansible and SSH access configured. Keep that checkout for rollback. Use the
-new repository root so Ansible reads its inventory and role paths from
-`ansible.cfg`. All fail2ban modules ship with ansible-core.
+The [fail2ban role](ansible/roles/fail2ban/) enables aggressive SSH matching
+on both nodes. The web UI jail stays unchanged. Before applying, save the
+current jail file as root in each Proxmox web Shell.
 
 ```sh
-previous_repo="$PWD"
-git clone --branch codex/import-ansible01 https://github.com/soibun-sol/homelab-infra.git "$HOME/homelab-infra"
-cd "$HOME/homelab-infra"
+cp -a /etc/fail2ban/jail.local /root/jail.local.before-aggressive
+```
+
+From the repository root as keegan on ansible01, check first.
+
+```sh
 ansible-playbook --check --diff ansible/playbooks/fail2ban.yml
 ```
 
-Expect only pve1 and pve2, each with `changed=0 failed=0 unreachable=0`.
-Stop and investigate any difference. After a clean check, run
+Expect only the SSH mode addition if the rest already matches. Review the
+diff before applying. A changed jail file triggers a fail2ban restart.
 
 ```sh
 ansible-playbook ansible/playbooks/fail2ban.yml
 ```
 
-**Rollback** — A clean run needs no rollback. To reapply the previous
-managed configuration in the same shell, review the dry run first.
+For rollback, restore the saved file as root in each affected web Shell.
 
 ```sh
-cd "$previous_repo"
-ansible-playbook --check --diff fail2ban.yml
-ansible-playbook fail2ban.yml
+cp -a /root/jail.local.before-aggressive /etc/fail2ban/jail.local &&
+  fail2ban-client -t && systemctl restart fail2ban
 ```
-
-The old playbook restores its intended state. It cannot recover undocumented
-manual edits. After merge, omit `--branch codex/import-ansible01` for a fresh clone.
 
 ## Rocky Linux 9 monitoring
 

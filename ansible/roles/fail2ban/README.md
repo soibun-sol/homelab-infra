@@ -4,6 +4,7 @@ Installs fail2ban and python3-systemd on Proxmox, manages the web UI filter
 and jail.local, and enables and starts the service. Changes to either file
 trigger a restart. The SSH jail inherits five retries and the Proxmox jail
 allows three. Both use a ten-minute window and a two-hour ban.
+With passwords off, normal mode does not count failed attempts on real accounts such as root.
 
 ## Variables
 
