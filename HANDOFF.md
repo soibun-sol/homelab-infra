@@ -475,3 +475,63 @@ No package or migration reversal is attempted.
 PR CI, both Rocky 9 dry runs and live verification remain pending. Confirm
 both HTTP 200 checks, enforcing SELinux and changed=0 on the repeat run.
 Check the next 01:30 backup and its textfile metrics.
+
+## 2026-12-24 — Rocky 9 hardening
+
+**Objective and changes**
+
+Limit SSH passwords to the management workstation and approved users,
+protect sshd with fail2ban and maintain VM timekeeping. Serial execution
+limits exposure if an access check fails. The LXC uses nftables and skips
+chrony. The existing Proxmox fail2ban role is unchanged.
+
+**Files modified**
+
+README.md, HANDOFF.md, ansible/playbooks/hardening.yml,
+ansible/inventory/host_vars/{lnx01,ansible01,ipa01}.yml and
+ansible/roles/hardening/ (README.md, tasks/{main,ssh,fail2ban}.yml,
+templates/{01-homelab.conf,jail.local}.j2).
+
+**Local validation from the repository root**
+
+```bash
+export ANSIBLE_HOME=$PWD/.ansible XDG_CACHE_HOME=$PWD/.ansible/cache
+yamllint .
+ansible-lint --offline
+ansible-playbook --syntax-check ansible/playbooks/hardening.yml
+ansible-playbook --list-hosts ansible/playbooks/hardening.yml
+```
+
+Both linters passed. Syntax passed and the host set contained only the
+three intended targets. Additional temporary controller checks used
+
+```bash
+export PYTHONPATH=/tmp/hardening-test/lib/core PATH=/tmp/hardening-test/lib/core/bin:$PATH
+ansible-playbook --syntax-check ansible/playbooks/hardening.yml
+ansible-playbook /tmp/hardening-order.yml
+```
+
+Core 2.14.18 passed syntax. The temporary play copied the play header,
+disabled facts and used debug and fail only. A conditional initially hit
+Python 3.14's missing ast.Str. A loop-based simulation confirmed lnx01
+first, deliberate failure on ansible01 and no ipa01 execution.
+
+**Lab steps and rollback**
+
+Save the [console baseline](ansible/roles/hardening/README.md#run) first.
+From the repo root as keegan on ansible01 run
+
+```bash
+ansible-playbook --check --diff ansible/playbooks/hardening.yml
+ansible-playbook ansible/playbooks/hardening.yml
+ansible-playbook ansible/playbooks/hardening.yml
+```
+
+For rollback use the [exact root console commands](ansible/roles/hardening/README.md#rollback)
+on affected hosts in reverse order. Packages remain installed.
+
+**Open issues and next steps**
+
+No lab connections. PR CI, dry run, real run and changed=0 verification
+remain pending. Verify new key sessions and check ansible01 for nftables
+permission errors with `sudo journalctl -u fail2ban -b`.
