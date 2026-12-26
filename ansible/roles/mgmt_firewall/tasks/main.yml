@@ -1,0 +1,136 @@
+---
+- name: Restrict management rules to known hosts
+  ansible.builtin.assert:
+    that:
+      - inventory_hostname in ['pve2', 'pve1', 'docker-01']
+
+- name: Inspect existing rules
+  ansible.builtin.stat:
+    path: /etc/mgmt-firewall.nft
+  register: mgmt_firewall_previous
+
+- name: Preview rules before saving the rollback copy
+  ansible.builtin.copy: &rules
+    src: "{{ 'docker-01.nft' if inventory_hostname == 'docker-01' else 'proxmox.nft' }}"
+    dest: /etc/mgmt-firewall.nft
+    owner: root
+    group: root
+    mode: "0644"
+    validate: /usr/sbin/nft -c -f %s
+  check_mode: true
+  register: mgmt_firewall_preview
+
+- name: Prepare rollback before replacing rules
+  when: mgmt_firewall_preview.changed and not ansible_check_mode
+  block:
+    - name: Clear leftover transient units if present # noqa: command-instead-of-module
+      ansible.builtin.command: "systemctl stop {{ item }}"
+      loop:
+        - mgmt-undo.timer
+        - mgmt-undo.service
+      environment:
+        LC_ALL: C
+      register: mgmt_firewall_stop
+      changed_when: mgmt_firewall_stop.rc == 0
+      failed_when: mgmt_firewall_stop.rc != 0 and 'not loaded' not in mgmt_firewall_stop.stderr
+
+    - name: Preserve the previous rules for the timer and console
+      ansible.builtin.copy:
+        remote_src: true
+        src: /etc/mgmt-firewall.nft
+        dest: /root/mgmt-firewall.nft.prev
+        mode: preserve
+        owner: root
+        group: root
+      when: mgmt_firewall_previous.stat.exists
+
+    - name: Validate and install management rules
+      ansible.builtin.copy: *rules
+      register: mgmt_firewall_rules
+
+- name: Install the management service
+  ansible.builtin.copy:
+    src: mgmt-firewall.service
+    dest: /etc/systemd/system/mgmt-firewall.service
+    owner: root
+    group: root
+    mode: "0644"
+  register: mgmt_firewall_unit
+
+- name: Activate and verify the installed policy
+  when: not ansible_check_mode
+  block:
+    # Run inline so the timer protects the restart and every subsequent check.
+    - name: Schedule local recovery before applying changed rules
+      ansible.builtin.command:
+        argv:
+          - systemd-run
+          - --unit=mgmt-undo
+          - --on-active=5min
+          - /bin/sh
+          - -ec
+          - >-
+            {{ 'install -o root -g root -m 0644 /root/mgmt-firewall.nft.prev /etc/mgmt-firewall.nft
+            && /usr/sbin/nft -f /etc/mgmt-firewall.nft'
+            if mgmt_firewall_previous.stat.exists else
+            'systemctl disable --now mgmt-firewall.service;
+            if /usr/sbin/nft list table inet mgmt >/dev/null 2>&1; then
+            /usr/sbin/nft delete table inet mgmt; fi' }}
+      changed_when: true
+      when: mgmt_firewall_rules.changed # noqa: no-handler
+
+    - name: Enable the service and restart only for changed rules
+      ansible.builtin.systemd:
+        name: mgmt-firewall.service
+        daemon_reload: "{{ mgmt_firewall_unit.changed }}"
+        enabled: true
+        state: "{{ 'restarted' if mgmt_firewall_rules.changed else 'started' }}"
+
+    - name: Require a new authenticated connection from the controller
+      ansible.builtin.command:
+        argv:
+          - ssh
+          - -S
+          - none
+          - -o
+          - ControlMaster=no
+          - -o
+          - BatchMode=yes
+          - -o
+          - ConnectTimeout=10
+          - -p
+          - "{{ hostvars[inventory_hostname].ansible_port | default(22) | string }}"
+          - "{{ target.ansible_user }}@{{ target.ansible_host }}"
+          - /usr/bin/true
+      vars:
+        target: "{{ hostvars[inventory_hostname] }}"
+      delegate_to: localhost
+      become: false
+      changed_when: false
+      when: mgmt_firewall_rules.changed # noqa: no-handler
+
+    - name: Verify the table and persistent service state
+      ansible.builtin.command: "{{ item }}"
+      loop:
+        - /usr/sbin/nft list table inet mgmt
+        - systemctl is-enabled mgmt-firewall.service
+        - systemctl is-active mgmt-firewall.service
+      register: mgmt_firewall_status
+      changed_when: false
+      failed_when: >-
+        mgmt_firewall_status.rc != 0 or
+        ('is-enabled' in item and mgmt_firewall_status.stdout != 'enabled') or
+        ('is-active' in item and mgmt_firewall_status.stdout != 'active')
+
+    - name: Confirm recovery is still pending # noqa: command-instead-of-module
+      ansible.builtin.command: systemctl show mgmt-undo.timer --property=SubState --value
+      register: mgmt_firewall_timer
+      changed_when: false
+      failed_when: mgmt_firewall_timer.rc != 0 or mgmt_firewall_timer.stdout != 'waiting'
+      when: mgmt_firewall_rules.changed # noqa: no-handler
+
+    - name: Cancel recovery after successful verification
+      ansible.builtin.systemd:
+        name: mgmt-undo.timer
+        state: stopped
+      when: mgmt_firewall_rules.changed # noqa: no-handler

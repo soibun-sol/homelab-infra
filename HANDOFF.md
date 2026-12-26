@@ -593,3 +593,51 @@ in reverse rollout order.
 
 No lab connections. PR CI and live checks remain pending. Confirm fresh
 key logins and changed=0 on repeat runs.
+
+## 2026-12-26 — Adopt the management firewall
+
+Manage the existing rules without restarting unchanged services. Added
+`ansible/playbooks/mgmt_firewall.yml`, `ansible/roles/mgmt_firewall/tasks/main.yml`
+and the role README. Updated README.md and HANDOFF.md. Preserved both
+.nft files and mgmt-firewall.service under the role's files directory.
+A local timer protects changed rules until a fresh controller SSH login
+and service checks succeed. The next batch requires the prior host to
+finish because an unreachable host could otherwise allow rollout to continue.
+
+**Local validation from the repository root**
+
+```sh
+export ANSIBLE_HOME=$PWD/.ansible XDG_CACHE_HOME=$PWD/.ansible/cache
+yamllint .
+ansible-lint
+ansible-playbook --syntax-check ansible/playbooks/mgmt_firewall.yml
+sha256sum ansible/roles/mgmt_firewall/files/*
+export ANSIBLE_REMOTE_TEMP=$PWD/.ansible/tmp
+ansible-playbook --check --diff -i 'pve2,pve1,docker-01,' -c local -e ansible_become=false ansible/playbooks/mgmt_firewall.yml
+ANSIBLE_REMOTE_TEMP=/dev/null/invalid ansible-playbook --check --diff -i 'pve2,pve1,docker-01,' -c local -e ansible_become=false ansible/playbooks/mgmt_firewall.yml
+```
+
+Lint and syntax passed on the local toolchain (core 2.20.12). All three
+SHA-256 hashes matched the originals. The local-only preview predicted
+two missing files per host in the requested order. The last test failed
+as intended on unreachable pve2 and blocked the pve1 role before contact.
+
+**Lab steps and rollback**
+
+As keegan on ansible01 from the repository root, keep console access
+open and investigate any unexpected diff before applying.
+
+```sh
+ansible-playbook --check --diff ansible/playbooks/mgmt_firewall.yml
+ansible-playbook ansible/playbooks/mgmt_firewall.yml
+ansible-playbook ansible/playbooks/mgmt_firewall.yml
+```
+
+If SSH fails, allow five minutes for recovery without rebooting or retrying.
+Use the [console rollback commands](ansible/roles/mgmt_firewall/README.md#console-rollback)
+to restore the previous rules or disable a first installation.
+
+**Open issues and next steps**
+
+No lab connections. Core 2.14.18, live timer behavior, changed=0 on
+adoption and repeat, and PR CI remain unverified.

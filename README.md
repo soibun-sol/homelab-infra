@@ -26,6 +26,12 @@ Follow the [SSH key runbook](ansible/roles/ssh_keys_only/README.md) for
 console backups, check mode, apply and recovery. The rollout stops on the
 first failure and runs one host at a time through pve2, pve1 and docker-01.
 
+## Management firewall
+
+The [management firewall runbook](ansible/roles/mgmt_firewall/README.md)
+covers pve2, pve1 and docker-01, fresh SSH verification and console recovery.
+**Add a new admin address before switching to it.** Loki keeps its separate firewall.
+
 ## Proxmox fail2ban
 
 The [fail2ban role](ansible/roles/fail2ban/) enables aggressive SSH matching
