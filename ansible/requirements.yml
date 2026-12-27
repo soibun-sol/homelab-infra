@@ -1,5 +1,7 @@
 ---
 collections:
-  - name: ansible.posix
+  - name: https://github.com/ansible-collections/ansible.posix.git
+    type: git
+    # Tag 1.6.1, from GitHub so CI doesn't depend on galaxy.ansible.com.
     # Last release supporting ansible-core 2.14.18 on ansible01.
-    version: "1.6.1"
+    version: 31559441dce31bda8882db814dbfa820904e9860
