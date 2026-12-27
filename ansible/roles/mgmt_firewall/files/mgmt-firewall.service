@@ -1,0 +1,13 @@
+[Unit]
+Description=Limit admin ports to known addresses
+After=network.target
+Before=ssh.service pveproxy.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/sbin/nft -f /etc/mgmt-firewall.nft
+ExecStop=/usr/sbin/nft delete table inet mgmt
+
+[Install]
+WantedBy=multi-user.target

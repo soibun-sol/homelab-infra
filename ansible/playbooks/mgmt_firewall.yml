@@ -1,0 +1,21 @@
+---
+- name: Apply management rules to pve2, pve1, then docker-01
+  hosts: pve2,pve1,docker-01
+  order: reverse_sorted
+  serial: 1
+  any_errors_fatal: true
+  gather_facts: false
+  become: true
+  pre_tasks:
+    # Some core versions continue serial batches after an unreachable host.
+    - name: Require completion of every earlier selected host
+      ansible.builtin.assert:
+        that: hostvars[item].mgmt_firewall_complete | default(false)
+      loop: "{{ ansible_play_hosts_all | sort(reverse=true) }}"
+      when: item > inventory_hostname
+  roles:
+    - mgmt_firewall
+  post_tasks:
+    - name: Record successful completion for the next batch
+      ansible.builtin.set_fact:
+        mgmt_firewall_complete: true
