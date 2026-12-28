@@ -9,8 +9,9 @@ Proxmox homelab. The inventory includes both Proxmox nodes, docker-01, ipa01, ln
   settings belong in `ansible/group_vars/` and `ansible/host_vars/`.
 - `ansible/playbooks/` orchestrates reusable roles in `ansible/roles/`.
   Pin each collection in `ansible/requirements.yml`.
-- `monitoring/` reserves space for Prometheus rules, Alertmanager configuration
-  and Grafana dashboard JSON.
+- `monitoring/prometheus/rules/` holds the 26 alerts deployed to docker-01.
+  See the [Prometheus runbook](ansible/roles/prometheus_rules/README.md)
+  for validation, deployment and rollback.
 - `docs/decisions/` holds architectural decisions. `HANDOFF.md` records changes,
   validation and operational steps.
 
@@ -94,7 +95,8 @@ gitleaks git --pre-commit --staged --redact
 ```
 
 The last check scans staged changes before committing. GitHub Actions runs
-both linters and scans fetched Git history on pushes and pull requests.
+both linters, scans Git history and checks the rules and Grafana backup test
+with promtool v3.17.0 on pushes and pull requests.
 These checks require no lab credentials or network access to the lab.
 
 Keep credentials in a password manager or encrypted with Ansible Vault.

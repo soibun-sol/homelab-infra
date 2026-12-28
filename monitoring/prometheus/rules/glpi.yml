@@ -1,0 +1,19 @@
+groups:
+  - name: glpi
+    interval: 1m
+    rules:
+      - alert: GlpiBackupTooOld
+        expr: (time() - homelab_glpi_backup_timestamp_seconds) / 3600 > 26
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: 'No GLPI backup for {{ $value | printf "%.0f" }} hours'
+
+      - alert: GlpiBackupMissing
+        expr: absent(homelab_glpi_backup_timestamp_seconds)
+        for: 1h
+        labels:
+          severity: warning
+        annotations:
+          summary: "No GLPI backup date is being reported"

@@ -1,0 +1,25 @@
+---
+rule_files:
+  - ../monitoring/prometheus/rules/grafana.yml
+
+evaluation_interval: 1m
+tests:
+  - interval: 1m
+    input_series:
+      - series: homelab_grafana_backup_timestamp_seconds
+        values: '0+0x1566'
+    alert_rule_test:
+      - alertname: GrafanaBackupTooOld
+        eval_time: 1h
+        exp_alerts: []
+      - alertname: GrafanaBackupTooOld
+        eval_time: 26h
+        exp_alerts: []
+      # First true at 26h1m, then pending for five minutes.
+      - alertname: GrafanaBackupTooOld
+        eval_time: 26h6m
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+            exp_annotations:
+              summary: No Grafana backup for 26 hours

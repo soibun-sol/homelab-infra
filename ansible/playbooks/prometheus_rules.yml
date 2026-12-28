@@ -1,0 +1,7 @@
+---
+- name: Manage Prometheus alert rules
+  hosts: docker-01
+  become: true
+  gather_facts: false
+  roles:
+    - prometheus_rules

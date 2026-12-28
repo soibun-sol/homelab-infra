@@ -1,0 +1,90 @@
+---
+- name: Read original rule file metadata
+  ansible.builtin.stat:
+    path: "{{ prometheus_rules_dest }}/{{ item }}"
+  loop: "{{ prometheus_rules_files }}"
+  register: prometheus_rules_before
+
+- name: Require an existing regular file for rollback
+  ansible.builtin.assert:
+    that: item.stat.isreg | default(false)
+    fail_msg: "Expected an existing regular file at {{ prometheus_rules_dest }}/{{ item.item }}"
+  loop: "{{ prometheus_rules_before.results }}"
+  loop_control:
+    label: "{{ item.item }}"
+
+- name: Save original contents in memory
+  ansible.builtin.slurp:
+    src: "{{ prometheus_rules_dest }}/{{ item }}"
+  loop: "{{ prometheus_rules_files }}"
+  register: prometheus_rules_snapshot
+  when: not ansible_check_mode
+
+- name: Install and validate the rule set before reload
+  block:
+    - name: Copy managed rules verbatim
+      ansible.builtin.copy:
+        src: "{{ prometheus_rules_source }}/{{ item }}"
+        dest: "{{ prometheus_rules_dest }}/{{ item }}"
+        owner: root
+        group: root
+        mode: "0644"
+      loop: "{{ prometheus_rules_files }}"
+      register: prometheus_rules_install
+
+    - name: Validate the full configuration inside Prometheus
+      ansible.builtin.command:
+        cmd: docker exec prometheus promtool check config /etc/prometheus/prometheus.yml
+      changed_when: false
+      when: not ansible_check_mode and prometheus_rules_install.changed
+
+  rescue:
+    - name: Restore original contents and metadata
+      ansible.builtin.copy:
+        content: "{{ prometheus_rules_snapshot.results[index].content | b64decode }}"
+        dest: "{{ item.stat.path }}"
+        owner: "{{ item.stat.uid }}"
+        group: "{{ item.stat.gid }}"
+        mode: "{{ item.stat.mode }}"
+      loop: "{{ prometheus_rules_before.results }}"
+      loop_control:
+        index_var: index
+        label: "{{ item.item }}"
+      when: not ansible_check_mode
+
+    - name: Report failed installation or configuration check
+      ansible.builtin.fail:
+        msg: >-
+          {{ ansible_failed_task.name }} failed.
+          {{ 'Preview only.' if ansible_check_mode else 'Original rules restored.' }}
+          No reload attempted.
+          {{ ansible_failed_result.stderr | default(ansible_failed_result.msg) }}
+
+- name: Reload validated changes
+  ansible.builtin.uri:
+    url: http://127.0.0.1:9090/-/reload
+    method: POST
+    use_proxy: false
+  when: not ansible_check_mode and prometheus_rules_install.changed
+
+- name: Wait for every managed alert to evaluate successfully
+  ansible.builtin.uri:
+    url: http://127.0.0.1:9090/api/v1/rules?type=alert
+    use_proxy: false
+  register: prometheus_rules_api
+  vars:
+    expected: >-
+      {{ (lookup('ansible.builtin.file', prometheus_rules_source ~ '/' ~ item) | from_yaml)
+         .groups | map(attribute='rules') | flatten | map(attribute='alert') | list }}
+    healthy: >-
+      {{ prometheus_rules_api.json.data.groups | default([])
+         | selectattr('file', 'equalto', '/etc/prometheus/rules/' ~ item)
+         | map(attribute='rules') | flatten | selectattr('health', 'equalto', 'ok')
+         | map(attribute='name') | list }}
+  until:
+    - prometheus_rules_api.json.status | default('') == 'success'
+    - expected | difference(healthy) | length == 0
+  retries: 36
+  delay: 5
+  loop: "{{ prometheus_rules_files }}"
+  when: not ansible_check_mode

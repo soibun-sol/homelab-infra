@@ -1,0 +1,30 @@
+groups:
+  - name: web_pages
+    interval: 1m
+    rules:
+      - alert: WebPageDown
+        expr: probe_success{job="web_pages"} == 0
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "The {{ $labels.page }} web page is not answering"
+
+      # manual: renewed by hand, so warn early. auto: only fires if the renewal failed.
+      - alert: CertificateExpiring
+        expr: >-
+          (probe_ssl_earliest_cert_expiry{job="web_pages",renewal="manual"} - time()) / 86400 < 45
+          or (probe_ssl_earliest_cert_expiry{job="web_pages",renewal="auto"} - time()) / 86400 < 14
+        for: 1h
+        labels:
+          severity: warning
+        annotations:
+          summary: 'The {{ $labels.page }} certificate runs out in {{ $value | printf "%.0f" }} days'
+
+      - alert: WebPageChecksMissing
+        expr: absent(probe_success{job="web_pages"})
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: "The web page checks have stopped reporting"

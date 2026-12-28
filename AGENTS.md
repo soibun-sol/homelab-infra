@@ -92,6 +92,7 @@ A task is not done until all of these are true:
 
 - `yamllint`
 - `ansible-lint`
+- `promtool check rules` and `promtool test rules` (Prometheus v3.17.0)
 - secret scan with gitleaks
 
 Keep it fast and readable. Pin action versions.
