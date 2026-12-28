@@ -641,3 +641,38 @@ to restore the previous rules or disable a first installation.
 
 No lab connections. Core 2.14.18, live timer behavior, changed=0 on
 adoption and repeat, and PR CI remain unverified.
+
+## 2026-12-27 — Bootstrap firewalld for Miniflux
+
+Support Rocky 9 images without firewalld. The role installs the package,
+enables and starts the service, then applies the existing HTTPS rule.
+Check mode uses service facts to skip a missing unit and waits for a
+running daemon before checking HTTPS. The ansible.posix 1.6.1 pin,
+default zone and SSH rules are unchanged.
+
+Changed `ansible/roles/miniflux/tasks/nginx.yml`,
+`ansible/roles/miniflux/README.md`, `README.md` and `HANDOFF.md`.
+
+Local validation passed with `yamllint .`, `ansible-lint --offline ansible/`
+(0 failures, 0 lint warnings) and `git diff --check`.
+
+**Lab validation and rollback**
+
+No hosts contacted. As keegan on ansible01 from the repo root, follow the
+[role README](ansible/roles/miniflux/README.md) for TLS and file snapshots.
+Expect changed=0 on lnx01 if firewalld is already enabled and running
+and the stack is in sync. Investigate unexpected changes before applying.
+
+```bash
+vault="$HOME/miniflux.vault.yml"
+ansible-playbook --check --diff ansible/playbooks/miniflux.yml -K --ask-vault-pass -e "@$vault"
+ansible-playbook ansible/playbooks/miniflux.yml -K --ask-vault-pass -e "@$vault"
+ansible-playbook ansible/playbooks/miniflux.yml -K --ask-vault-pass -e "@$vault"
+```
+
+If the preview is unexpected, stop and return to the previous revision.
+A no-change run needs no host rollback. For changed stack files use the
+[documented rollback](ansible/roles/miniflux/README.md#rollback), which
+leaves firewalld active. On a new VM, take a VM snapshot before applying
+and use it for full rollback if needed. Fresh-image behavior and live
+idempotence still need lab validation. Review CI before merging.

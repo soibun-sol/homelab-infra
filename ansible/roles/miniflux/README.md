@@ -28,8 +28,14 @@ because installing the pin may downgrade a newer build.
 ## Rollout from ansible01
 
 Use the repo root as keegan with ansible-core 2.14.18 and ansible.posix 1.6.1.
-Assume Rocky AppStream offers postgresql:18, firewalld is running with its
-Python bindings, and openssl and curl are installed. Install the FreeIPA
+Assume Rocky AppStream offers postgresql:18 and openssl and curl are installed.
+The role installs, enables and starts firewalld before allowing HTTPS.
+On a fresh image, check mode previews the package install and skips the
+missing service and its HTTPS rule. Before applying, verify that the existing
+zone policy permits your SSH access. The role leaves SSH rules and the
+default zone unchanged.
+
+Install the FreeIPA
 certificate at `/etc/pki/nginx/rss.crt` and its matching unencrypted key at
 `/etc/pki/nginx/private/rss.key` by hand. The certificate must have more than
 30 days left. Only public keys are compared locally on lnx01.
