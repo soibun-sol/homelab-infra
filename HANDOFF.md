@@ -676,3 +676,49 @@ A no-change run needs no host rollback. For changed stack files use the
 leaves firewalld active. On a new VM, take a VM snapshot before applying
 and use it for full rollback if needed. Fresh-image behavior and live
 idempotence still need lab validation. Review CI before merging.
+
+## 2026-12-27 — Adopt Prometheus rules on docker-01
+
+Track 26 existing alerts verbatim and validate before reload. Added
+`monitoring/prometheus/rules/{glpi,grafana,pve,web}.yml`,
+`tests/grafana.yml`, `ansible/playbooks/prometheus_rules.yml` and
+`ansible/roles/prometheus_rules/{README.md,tasks/main.yml,vars/main.yml}`.
+Updated `.github/workflows/ci.yml`, `.yamllint`, README.md, AGENTS.md and HANDOFF.md.
+
+Local checks passed on the T440p workspace. All four original SHA-256 hashes
+matched. Promtool found 2, 2, 19 and 3 rules and passed the backup age test.
+
+```bash
+yamllint .
+ANSIBLE_LOCAL_TEMP=/tmp/ansible-local ansible-lint --offline ansible/
+ANSIBLE_LOCAL_TEMP=/tmp/ansible-local ansible-playbook --syntax-check ansible/playbooks/prometheus_rules.yml
+promtool() { podman run --rm --security-opt label=disable --entrypoint promtool -v "$PWD:/repo:ro" -w /repo docker.io/prom/prometheus:v3.17.0 "$@"; }
+promtool check rules monitoring/prometheus/rules/*.yml && promtool test rules tests/grafana.yml
+```
+
+A temporary localhost simulation (`ANSIBLE_REMOTE_TEMP=/tmp/prom-remote bash /tmp/test-prom-role.sh`)
+used local ownership, a stub Docker command and mock HTTP server. Preview
+left mode intact. Forced validation failure restored contents and mode without
+POST. Successful apply reloaded once and the next run reported changed=0.
+
+No lab connections. After CI and review, run as keegan from the repo root
+on ansible01. Stop unless the preview shows only pve.yml ownership and mode.
+
+```sh
+ansible-playbook --check --diff ansible/playbooks/prometheus_rules.yml -K
+ansible-playbook ansible/playbooks/prometheus_rules.yml -K
+ansible-playbook ansible/playbooks/prometheus_rules.yml -K
+```
+
+Rollback after successful first adoption, from the same directory
+
+```sh
+ansible docker-01 -b -K -m ansible.builtin.file --check --diff \
+  -a 'path=/opt/monitoring/prometheus/rules/pve.yml owner=ubuntuserver group=ubuntuserver mode=0664'
+ansible docker-01 -b -K -m ansible.builtin.file \
+  -a 'path=/opt/monitoring/prometheus/rules/pve.yml owner=ubuntuserver group=ubuntuserver mode=0664'
+```
+
+Live verification remains open. Confirm lifecycle POST is enabled, all alerts
+evaluate successfully and the second run reports changed=0. Config check
+failure rolls back automatically. See the role README for post-reload failures.

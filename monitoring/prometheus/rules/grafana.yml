@@ -1,0 +1,19 @@
+groups:
+  - name: grafana
+    interval: 1m
+    rules:
+      - alert: GrafanaBackupTooOld
+        expr: (time() - homelab_grafana_backup_timestamp_seconds) / 3600 > 26
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: 'No Grafana backup for {{ $value | printf "%.0f" }} hours'
+
+      - alert: GrafanaBackupMissing
+        expr: absent(homelab_grafana_backup_timestamp_seconds)
+        for: 1h
+        labels:
+          severity: warning
+        annotations:
+          summary: "No Grafana backup date is being reported"

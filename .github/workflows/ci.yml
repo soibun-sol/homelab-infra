@@ -38,3 +38,18 @@ jobs:
           echo "$sha  $RUNNER_TEMP/$archive" | sha256sum --check
           tar -xzf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP" gitleaks
           "$RUNNER_TEMP/gitleaks" git --redact --log-opts="--all"
+
+  prometheus:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - name: Validate and test Prometheus rules
+        run: |
+          promtool() {
+            docker run --rm --entrypoint promtool -v "$PWD:/repo:ro" -w /repo \
+              prom/prometheus:v3.17.0 "$@"
+          }
+          promtool check rules monitoring/prometheus/rules/{glpi,grafana,pve,web}.yml
+          promtool test rules tests/grafana.yml

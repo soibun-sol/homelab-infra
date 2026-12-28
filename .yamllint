@@ -1,6 +1,7 @@
 ---
 extends: default
 ignore: |
+  monitoring/prometheus/rules/
   import-ansible01/
   .venv/
   .ansible/

@@ -1,0 +1,8 @@
+---
+prometheus_rules_source: "{{ role_path }}/../../../monitoring/prometheus/rules"
+prometheus_rules_dest: /opt/monitoring/prometheus/rules
+prometheus_rules_files:
+  - glpi.yml
+  - grafana.yml
+  - pve.yml
+  - web.yml

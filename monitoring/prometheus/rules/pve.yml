@@ -1,0 +1,179 @@
+groups:
+  - name: proxmox_node_health
+    interval: 1m
+    rules:
+      - alert: ProxmoxNodeDown
+        expr: pve_up == 0
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Proxmox node {{ $labels.instance }} unreachable"
+          description: "pve-exporter cannot reach {{ $labels.instance }} for 5+ minutes."
+
+      - alert: ProxmoxHighMemory
+        expr: max by (id) ((pve_memory_usage_bytes{id!~"qemu/(320|321)"} / pve_memory_size_bytes{id!~"qemu/(320|321)"}) * 100) > 90   # Windows VMs: see WindowsHighMemory
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Memory >90% on {{ $labels.id }}"
+          description: "Node memory usage has been above 90% for 10 minutes."
+
+      - alert: ProxmoxDiskFillingUp
+        expr: (pve_disk_usage_bytes / pve_disk_size_bytes) * 100 > 85
+        for: 30m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Disk >85% on {{ $labels.instance }}"
+          description: "Storage usage has been above 85% for 30 minutes."
+  - name: host_health
+    interval: 1m
+    rules:
+      - alert: HostHighCPU
+        expr: 100 - (avg by (instance) (rate(node_cpu_seconds_total{mode="idle"}[5m])) * 100) > 90
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "High CPU on {{ $labels.instance }}"
+          description: "CPU usage above 90% for 10 minutes."
+
+      - alert: HostHighLoad
+        expr: node_load5 > (count by (instance) (node_cpu_seconds_total{mode="idle"}) * 2)
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: "High load average on {{ $labels.instance }}"
+          description: "5-min load avg exceeds 2x core count for 15 minutes."
+
+      - alert: HostFilesystemFillingUp
+        expr: (node_filesystem_avail_bytes{fstype!~"tmpfs|fuse.*"} / node_filesystem_size_bytes{fstype!~"tmpfs|fuse.*"}) * 100 < 15
+        for: 30m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Filesystem {{ $labels.mountpoint }} <15% free on {{ $labels.instance }}"
+          description: "Filesystem at {{ $labels.mountpoint }} has less than 15% free space."
+
+      - alert: HostNetworkErrors
+        expr: rate(node_network_receive_errs_total[5m]) > 0 or rate(node_network_transmit_errs_total[5m]) > 0
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Network errors on {{ $labels.instance }} interface {{ $labels.device }}"
+          description: "Network interface is reporting transmit or receive errors."
+
+      - alert: HostUnexpectedReboot
+        expr: node_time_seconds - node_boot_time_seconds < 600
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.instance }} recently rebooted"
+          description: "Host uptime is less than 10 minutes."
+  - name: windows_health
+    interval: 1m
+    rules:
+      - alert: WindowsHostDown
+        expr: up{job="windows"} == 0
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Windows host {{ $labels.host }} is down"
+          description: "Prometheus can't scrape windows_exporter on {{ $labels.host }} ({{ $labels.instance }}) for 5 minutes."
+      - alert: ThinPoolOver70
+        expr: max by (id) (pve_disk_usage_bytes{id=~"storage/.*/local-lvm"} / pve_disk_size_bytes{id=~"storage/.*/local-lvm"}) * 100 > 70
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Thin pool {{ $labels.id }} over 70%"
+          description: "local-lvm is {{ $value | printf \"%.0f\" }}% full. Prune snapshots before it fills; a full thin pool can corrupt VM disks."
+      - alert: WindowsHighMemory
+        expr: 100 * (1 - windows_memory_available_bytes / windows_memory_physical_total_bytes) > 90
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Memory >90% on {{ $labels.host }}"
+          description: "Windows reports {{ $value | printf \"%.0f\" }}% of RAM in use (from windows_exporter, not the Proxmox balloon figure)."
+
+  - name: availability
+    interval: 1m
+    rules:
+      - alert: LinuxHostDown
+        expr: up{job="node"} == 0
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Linux host {{ $labels.instance }} is down"
+
+      - alert: Watchdog
+        expr: vector(1)
+        labels:
+          severity: none
+        annotations:
+          summary: "Always firing. Proves the alert path works."
+
+  - name: backups
+    interval: 1m
+    rules:
+      - alert: BackupTooOld
+        expr: (time() - pbs_last_backup_timestamp_seconds{vmid!="321"}) / 3600 > 26
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: 'No backup of {{ $labels.type }}/{{ $labels.vmid }} for {{ $value | printf "%.0f" }} hours'
+
+      - alert: BackupMetricsMissing
+        expr: absent(pbs_last_backup_timestamp_seconds) or (time() - node_textfile_mtime_seconds{file=~".*pbs_backups.prom"} > 3600)
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Backup age is not being reported by pbs01"
+
+  - name: patching
+    interval: 5m
+    rules:
+      - alert: PatchingOverdue
+        expr: (time() - homelab_last_patch_timestamp_seconds) / 86400 > 35
+        for: 1h
+        labels:
+          severity: warning
+        annotations:
+          summary: '{{ $labels.instance }} was last patched {{ $value | printf "%.0f" }} days ago'
+
+      - alert: PatchDateMissing
+        expr: up{job="node"} == 1 unless on (instance) homelab_last_patch_timestamp_seconds
+        for: 1d
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.instance }} has never recorded a patch date"
+
+  - name: database
+    interval: 1m
+    rules:
+      - alert: DatabaseBackupTooOld
+        expr: (time() - homelab_pgdump_last_success_timestamp_seconds) / 3600 > 26
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: 'No backup of the {{ $labels.db }} database for {{ $value | printf "%.0f" }} hours'
+
+      - alert: DatabaseBackupMissing
+        expr: absent(homelab_pgdump_last_success_timestamp_seconds{db="miniflux"})
+        for: 1h
+        labels:
+          severity: warning
+        annotations:
+          summary: "No backup date reported for the {{ $labels.db }} database"
