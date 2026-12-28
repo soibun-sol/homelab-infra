@@ -112,5 +112,6 @@ The full run stops at lnx01 until Loki is reachable.
 ## RSS reader
 
 [Miniflux 2.3.6](ansible/roles/miniflux/README.md) runs on lnx01 with
-PostgreSQL 18, nginx and a nightly database backup. The role README covers
+PostgreSQL 18, nginx and a nightly database backup. The role installs, enables
+and starts firewalld before allowing HTTPS. The role README covers
 the external Vault file, manual FreeIPA certificate, rollout and rollback.

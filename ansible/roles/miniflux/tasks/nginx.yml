@@ -38,6 +38,18 @@
 - name: Apply the tested nginx configuration
   ansible.builtin.meta: flush_handlers
 
+- name: Install firewalld
+  ansible.builtin.dnf:
+    name: firewalld
+    state: present
+
+- name: Enable and start firewalld
+  ansible.builtin.systemd:
+    name: firewalld
+    enabled: true
+    state: started
+  when: not ansible_check_mode or 'firewalld.service' in ansible_facts.services
+
 - name: Allow HTTPS now and after reboot
   ansible.posix.firewalld:
     service: https
